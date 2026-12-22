@@ -244,6 +244,33 @@ async def test_case_detail_returns_turns(client, admin):
         await _cleanup_set(s["id"])
 
 
+async def test_case_detail_single_turn_returns_empty_turns(client, admin):
+    """★ 单轮用例的 `turns` 库里是 NULL：GET 详情必须 200 + `turns=[]`。
+
+    回归 2026-12-22 的 500：EvalCaseDetail.turns 是 list，显式 None 触发
+    Pydantic ValidationError（`input_value=None, input_type=NoneType`）；
+    既有用例只测了多轮题（turns 非空），单轮题打开编辑弹窗必挂。
+    """
+    s = await _new_set(client, admin)
+    try:
+        r = await client.post(
+            f"/api/admin/eval/sets/{s['id']}/cases",
+            json={"case_type": "factual", "question": "单轮详情测试",
+                  "ground_truth": "答案"},
+            headers=admin["headers"])
+        assert r.status_code == 201, r.text
+        case = r.json()
+        detail = await client.get(f"/api/admin/eval/cases/{case['id']}",
+                                  headers=admin["headers"])
+        assert detail.status_code == 200, detail.text
+        body = detail.json()
+        assert body["turns"] == []
+        assert body["turn_count"] == 0
+        assert body["question"] == "单轮详情测试"
+    finally:
+        await _cleanup_set(s["id"])
+
+
 async def test_multi_turn_case_rejects_one_turn(client, admin):
     s = await _new_set(client, admin)
     try:

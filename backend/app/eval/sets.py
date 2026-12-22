@@ -361,7 +361,12 @@ def _case_out(row: dict) -> dict:
     """把 JSONB 列解成 Python 对象再往外给。"""
     for field in _JSONB_FIELDS:
         row[field] = _loads(row.get(field))
-    turns = row.get("turns")
+    # ⚠️ 单轮用例的 turns 在库里是 SQL NULL（见 001_init.sql：「单轮为 NULL」），
+    #   而 EvalCaseDetail.turns 是 `list[EvalTurn] = []` —— Pydantic v2 只对
+    #   **缺省的键**用默认值，显式传 None 会判 `list_type` 校验失败。
+    #   2026-12-22 实测：122 条单轮用例打开「编辑用例」全部 500。对外统一给 []。
+    row["turns"] = _loads(row.get("turns")) or []
+    turns = row["turns"]
     row["turn_count"] = len(turns) if isinstance(turns, list) else 0
     return row
 
