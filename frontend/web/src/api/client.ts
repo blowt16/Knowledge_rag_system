@@ -188,6 +188,7 @@ export async function login(username: string, password: string): Promise<TokenPa
   return data
 }
 
+/** 退出当前会话（只撤销本端 sid；同账号其他设备不受影响）。 */
 export async function logout(): Promise<void> {
   try {
     await request('/auth/logout', { method: 'POST' })
@@ -196,14 +197,8 @@ export async function logout(): Promise<void> {
   }
 }
 
-/** 退出所有设备：撤销该账号全部会话（POST /api/auth/logout-all）。 */
-export async function logoutAll(): Promise<void> {
-  try {
-    await request('/auth/logout-all', { method: 'POST' })
-  } finally {
-    setTokens(null, null)
-  }
-}
+// 注：后端仍提供 `POST /api/auth/logout-all`（退出全部设备），但前端不设入口
+// （2026-12-22 复议方案 A：共用账号下误点会踢掉所有人；全员下线走管理员重置口令/停用）。
 
 export async function me(signal?: AbortSignal): Promise<UserInfo> {
   // `signal` 只给**引导态**用（见 stores/auth.ts 的 bootstrap）：

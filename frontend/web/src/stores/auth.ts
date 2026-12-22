@@ -3,7 +3,6 @@ import { create } from 'zustand'
 import {
   login as apiLogin,
   logout as apiLogout,
-  logoutAll as apiLogoutAll,
   me,
   setUnauthorizedHandler,
   loadTokens,
@@ -32,7 +31,6 @@ interface AuthState {
   unauthorizedReason: UnauthorizedReason | null
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
-  logoutAll: () => Promise<void>
   bootstrap: () => Promise<void>
   clearError: () => void
   clearUnauthorizedReason: () => void
@@ -70,17 +68,6 @@ export const useAuth = create<AuthState>((set) => ({
       await apiLogout()
     } catch {
       /* 已失效等情况：本地照常清掉 */
-    } finally {
-      set({ user: null, unauthorizedReason: null })
-    }
-  },
-
-  async logoutAll() {
-    // 退出所有设备：撤销该账号全部会话
-    try {
-      await apiLogoutAll()
-    } catch {
-      /* 同上 */
     } finally {
       set({ user: null, unauthorizedReason: null })
     }

@@ -5,6 +5,7 @@
 - 范围：登录态令牌撤销机制（会话级 `sid`）、`/logout` 与 `/logout-all` 语义、多端登录共存、失效原因前端提示
 - 关联分支：`refactor/campus-rag`
 - 决策记录：2026-12-22 确认 D1=A、D2=B、D3=A、D4=A、D5=A、D6=A（详见 §10.3）
+- 复议记录：2026-12-22 12:16 采用方案 A —— **后端保留 `POST /api/auth/logout-all` 接口与测试，移除前端「退出所有设备」按钮**（D2 的 P2-2、D5 的前端入口作废；D5 接口保留不变）
 - 修订对象：`docs/校园RAG系统重构方案.md` §3.7.1（现行「用户级撤销」口径）
 
 ---
@@ -15,7 +16,7 @@
 
 **方案**：新增 `user_sessions` 会话表，JWT 增加 `sid` 声明（access/refresh 共用）；**撤销粒度从「用户级」降为「会话级」**——`/logout` 只撤销当前会话，其余设备不受影响；`token_version` 保留为全局强制失效开关（重置口令/停用/改角色/删除用户/`/logout-all` 才触发）。
 
-**影响面**：后端 4 个文件 + 1 个迁移 + `cli.py` 表清单；前端改动集中在 Phase 2（**已确认纳入**：失效原因提示 + 「退出所有设备」按钮），后端 Phase 1 可先行交付。
+**影响面**：后端 4 个文件 + 1 个迁移 + `cli.py` 表清单；前端 Phase 2 为失效原因提示（「退出所有设备」按钮经 12-22 复议取消，仅保留后端接口），后端 Phase 1 可先行交付。
 
 **评审结论**：可行，低风险，不改部署形态、不增依赖、每请求 DB 往返不变。6 项决策点已于 2026-12-22 确认（见 §10.3）：**D1=A、D2=B、D3=A、D4=A、D5=A、D6=A**。
 
@@ -95,7 +96,7 @@
 - **不做** refresh_token 轮换（rotation）、**不引入** `jti` 黑名单表（理由见 §3 D-1）。
 - **不做** OAuth/SSO、设备指纹、可信设备。
 - **不改** 令牌存储位置：仍是 `sessionStorage`（不换 `localStorage`，见 §10.3 D4）。
-- **分阶段交付**：Phase 1（T1-T5）纯后端即可上线；Phase 2（T6/T7，已确认纳入）改前端；不需要「前端先改才能用后端」。
+- **分阶段交付**：Phase 1（T1-T5）纯后端即可上线；Phase 2（T6；T7 已取消）改前端；不需要「前端先改才能用后端」。
 - **不做** 管理端「登录设备管理」页面（表预留 `user_agent`/`ip`，接口只做 `/logout-all`）。
 - **不做** 滑动续期：会话有效期固定 = refresh TTL（7 天），不随刷新顺延。
 - **不改** 单 worker / Chroma 约束。
@@ -297,10 +298,9 @@ row = await conn.fetchrow(
   - 其它 → 直接显示 `message`
 - 注意：`logout()`（主动登出）**不**写 `unauthorizedReason`（用户自己点的，不需要提示）。
 
-**P2-2 「退出所有设备」按钮（D2=B / D5=A 已确认纳入）**：
-- `client.ts` 新增 `logoutAll()`（`POST /auth/logout-all` → finally 清本地 token）。
-- 入口：`ChatPage` 用户菜单 / `AdminLayout` 头部菜单加一项（放在「退出」旁边），点击后回登录页。
-- `/logout-all` 接口同时保留给管理端/脚本用。
+**P2-2 「退出所有设备」按钮 —— ❌ 已作废（2026-12-22 12:16 复议采用方案 A：移除前端入口）**：
+- 后端 `POST /api/auth/logout-all` 接口与测试**保留**（脚本/管理端可用）；前端不提供按钮，`client.ts` 的 `logoutAll()` 与 store 的 `logoutAll` 一并移除。
+- 理由：共用账号下误点会踢掉所有人；令牌存 `sessionStorage` 关标签即清，自助全端下线需求弱；全员强制下线走管理员重置口令/停用。
 
 **不需要改的**：`login/refresh/logout` 的请求与响应处理；`sse.ts`（见 §2.2 非目标）。
 
@@ -326,10 +326,10 @@ row = await conn.fetchrow(
 | `backend/tests/integration/test_admin_users.py` | 补充 | 加「重置口令后该账号多端全部 401」断言（不改既有） | T5 |
 | `openapi.json`（仓库根） | 修改 | 重新生成（新增 `/api/auth/logout-all`；可用 `app.openapi()` 导出，与 `ci.yml:58-66` 同法） | T4 |
 | `frontend/web/src/api/schema.d.ts` | 修改 | 用新 `openapi.json` 重生成（`npx openapi-typescript ../../../openapi.json -o src/api/schema.d.ts`），否则 CI `contract` job 阻断（`ci.yml:68-73`） | T4 |
-| `frontend/web/src/api/client.ts` | 修改（P2-1） | `refreshAccessToken` 返回失败原因；`onUnauthorized(reason)`；`logoutAll()` | T6/T7 |
+| `frontend/web/src/api/client.ts` | 修改（P2-1） | `refreshAccessToken` 返回失败原因；`onUnauthorized(reason)`（注：`logoutAll()` 已随 P2-2 复议移除） | T6 |
 | `frontend/web/src/stores/auth.ts` | 修改（P2-1） | `unauthorizedReason` 状态 | T6 |
 | `frontend/web/src/views/login/LoginPage.tsx` | 修改（P2-1） | 展示失效原因提示条 | T6 |
-| `frontend/web/src/views/chat/ChatPage.tsx`、`layouts/AdminLayout.tsx` | 修改（P2-2） | 「退出所有设备」菜单项 | T7 |
+| `frontend/web/src/views/chat/ChatPage.tsx`、`layouts/AdminLayout.tsx` | 不改（P2-2 已取消） | 原计划「退出所有设备」菜单项，12-22 复议移除 | — |
 | `docs/校园RAG系统重构方案.md` §3.7.1（2326-2343 行） | 修改 | 追加「2026-12-22 修订：撤销粒度改为会话级（本 spec）」，更新 `token_version` 表含义（635 行） | T8 |
 
 不新增依赖（`pyproject.toml`、`package.json` 无变化）。
@@ -373,8 +373,7 @@ row = await conn.fetchrow(
 **T6 失效原因提示**：按 §4.9 P2-1 改 `client.ts` / `stores/auth.ts` / `LoginPage.tsx`。
 - 验收：手工：隐身窗口 A + 普通窗口 B 同账号登录 → A 点退出 → B 点任意页 → 跳登录页且看到原因提示条；登录页报错样式不回归。
 
-**T7 「退出所有设备」**（D2=B / D5=A）：按 §4.9 P2-2。
-- 验收：A、B 两端登录 → A 点「退出所有设备」 → B 下一请求跳登录页；A 自动回登录页。
+**T7 「退出所有设备」前端入口 —— ❌ 已取消（2026-12-22 复议方案 A）**：后端接口与测试保留；前端不加按钮（`ChatPage`/`AdminLayout`/`client.ts`/`stores/auth.ts` 均不引入 `logoutAll`）。
 
 ### Phase 3 文档
 
@@ -498,14 +497,16 @@ row = await conn.fetchrow(
 ### 10.3 决策项（2026-12-22 已确认，按推荐项）
 
 > **2026-12-22 用户确认：以下 6 项全部采用推荐项（D1=A、D2=B、D3=A、D4=A、D5=A、D6=A）。** §4-§7 按此实施；未采纳的备选项保留在表内备查。
+>
+> **2026-12-22 12:16 复议（方案 A）**：D2 的 P2-2 前端按钮、D5 的前端入口取消；`POST /api/auth/logout-all` 后端接口与测试保留（脚本/管理端可用）；全员强制下线走管理员重置口令/停用。
 
 | 编号 | 事项 | 选项 | 结论 | 影响面 |
 |---|---|---|---|---|
 | **D1** | **旧令牌（无 `sid`）上线即全员重登一次** | A. 接受，一刀切（无 sid 即 401）<br>B. 兼容期：旧 token 走旧逻辑（按 tv 校验）直至自然过期（≤7 天，期间不强制下线；legacy refresh 可一次性换成带 sid 的新令牌对）<br>C. 前端静默重登：401 且原因为 `missing_sid` 时，若本机「记住账号和口令」有值则自动调 `/login` 换新令牌并重试（只覆盖勾了记住的浏览器） | **A ✅ 已确认**（B、C 未采纳） | ① 旧令牌无状态、服务端未存储，**不存在"清除"动作**：新校验 401 即作废，客户端残留会被下次登录覆盖；迁移时不 bump `token_version`（无 sid 分支已先拦截）。② C 未采纳记录：只在 `missing_sid` 触发，`session_revoked`/`account_disabled` 必须落登录页，否则自动重登会绕过「退出所有设备/停用」 |
-| **D2** | **Phase 2 前端范围** | A. 只做「失效原因提示」（P2-1）<br>B. 提示 + 「退出所有设备」按钮（P2-1+P2-2）<br>C. 完全不做前端，只上后端 | **B ✅ 已确认** | P2-1、P2-2 均纳入（T6、T7 必做）；「被踢无提示」的体感问题随 P2-1 解决（S7 达标） |
+| **D2** | **Phase 2 前端范围** | A. 只做「失效原因提示」（P2-1）<br>B. 提示 + 「退出所有设备」按钮（P2-1+P2-2）<br>C. 完全不做前端，只上后端 | **B ✅ 已确认**；⚠️ **12-22 12:16 复议：仅做 P2-1，P2-2 前端按钮取消（方案 A）** | P2-1 保留（T6）；P2-2 与 T7 取消；「被踢无提示」的体感问题随 P2-1 解决（S7 达标） |
 | **D3** | **会话有效期** | A. 固定 7 天（登录起算，不随 refresh 顺延）<br>B. 滑动续期（每次 refresh 把 `expires_at` 往后延 7 天） | **A ✅ 已确认** | 固定窗口；`expires_at` 只在 login 时写入，不随 refresh 更新 |
 | **D4** | **同浏览器多标签是否共享登录态** | A. 保持 `sessionStorage`（现状：每标签独立登录，关标签需重登）<br>B. 改 `localStorage`（一次登录多标签共享，但 XSS 风险↑、同浏览器退出会全清） | **A ✅ 已确认** | 本方案不碰令牌存储；「关标签需重登」行为不变 |
-| **D5** | **是否保留 `POST /api/auth/logout-all`** | A. 保留（后端接口 + 前端按钮）<br>B. 不保留（只做当前会话登出；管理员需要全员下线就用重置口令/停用） | **A ✅ 已确认** | 保留后端接口（T4）与前端按钮（T7）；OpenAPI 变更 → 契约产物必须再生 |
+| **D5** | **是否保留 `POST /api/auth/logout-all`** | A. 保留（后端接口 + 前端按钮）<br>B. 不保留（只做当前会话登出；管理员需要全员下线就用重置口令/停用） | **A ✅ 已确认**（12-22 复议：仅保留后端接口与测试，**前端入口移除**） | 后端接口（T4）保留；OpenAPI 保持含该路由；「退出所有设备」按钮不再提供（原 T7 取消） |
 | **D6** | **`deps.current_user` 是否顺手加 `is_active` 兜底**（方案 §3 D-10） | A. 加（与 refresh 对齐，1 行）<br>B. 不加（只保留 tv 兜底，改动面最小） | **A ✅ 已确认** | `deps.py` 第 8 步校验 `is_active` → 401 `account_disabled`；测试 #10 生效 |
 
 ---

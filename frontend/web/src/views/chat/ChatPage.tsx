@@ -105,7 +105,7 @@ export default function ChatPage() {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [activeQuery, setActiveQuery] = useState<number | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
-  const { user, logout, logoutAll } = useAuth()
+  const { user, logout } = useAuth()
   const { theme, toggle: toggleTheme } = useTheme()
   const openCitation = useCallback((citation: Citation) => setOpened(citation), [])
 
@@ -492,8 +492,6 @@ export default function ChatPage() {
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
           {user?.role === 'admin' && <Link className="link small" to="/admin">管理后台</Link>}
-          <button className="link small" title="退出该账号的所有设备"
-                  onClick={() => void logoutAll()}>退出所有设备</button>
           <button className="link small" onClick={() => void logout()}>退出</button>
         </div>
       </aside>
