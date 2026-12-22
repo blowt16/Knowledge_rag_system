@@ -1,7 +1,7 @@
 # 会话级令牌撤销与多端登录共存设计方案
 
 - 日期：2026-12-22
-- 状态：已实施（T1–T8 完成，2026-12-22）
+- 状态：已实施（T1–T6、T8 完成；T7 经 12-22 复议取消，见 §12）
 - 范围：登录态令牌撤销机制（会话级 `sid`）、`/logout` 与 `/logout-all` 语义、多端登录共存、失效原因前端提示
 - 关联分支：`refactor/campus-rag`
 - 决策记录：2026-12-22 确认 D1=A、D2=B、D3=A、D4=A、D5=A、D6=A（详见 §10.3）
@@ -538,3 +538,31 @@ row = await conn.fetchrow(
 - `docs/校园RAG系统重构方案.md` 2326-2343 行（§3.7.1）：「粒度是用户级」「明确不做 jti 黑名单」等表述追加修订注记，指向本 spec。
 - 同文档 635 行 `token_version` 表项：「自增即让该用户所有已签发令牌失效」→ 补充「用于强制全员下线；日常登出改为会话级（`user_sessions`）」。
 - 同文档 287 行（每请求一次查库）与 259 行（`security.py` 解码校验 + 比对）→ 补充 `sid` 会话校验。
+
+---
+
+## 12. 实施记录（2026-12-22）
+
+- 完成范围：**T1–T6、T8 完成；T7（前端「退出所有设备」按钮）经 12:16 复议取消**（见文档头复议记录）。
+- 代码提交（均已推送 `origin/refactor/campus-rag`）：
+  - `94be6bf` —— 方案 B 实施（后端 + 前端 P2-1 + 契约产物 + 测试 + 文档）
+  - `7cceda4` —— 复议移除前端「退出所有设备」入口（保留后端接口与测试）
+  - `986ba3b` —— 退出登录确认弹窗 + 侧栏链接折行修复
+- 上线：`uv run python -m app.cli init-db` 已执行（**14 张表**，含 `user_sessions`）；旧令牌（无 `sid`）全部失效，全员重登一次（D1=A 预期）。
+
+### 12.1 实施中新增 / 偏离 spec 的改动（均已验证）
+
+| 项 | 内容 | 原因 |
+|---|---|---|
+| 退出登录确认弹窗 | `ChatPage` 侧栏「退出」、`AdminLayout`「退出登录」改为先弹 `AlertDialog`（复用 `@/components/ui/alert-dialog`）：「退出登录？」+「同账号在其他设备上的登录不受影响」+ 取消 / 确认退出 | 用户追加需求（防误点）；不在原 spec 范围 |
+| 侧栏链接折行修复 | `index.css`：`.sidebar-foot .link { flex: none; white-space: nowrap; }` | 浏览器目视发现长用户名会把「退出」挤成竖排两行 |
+| 全新访客不误报失效 | `client.ts`：401 且本地无任何令牌时不调 `onUnauthorized`（直接抛原错误） | 否则首次打开登录页会先弹一条「登录已失效」提示条 |
+| 登录 401 不走续期 | `client.ts` `login()` 调 `request(..., false)` | 错口令的 401 会触发 refresh 失败 → 登录页同时显示「口令错误」与「登录已失效」 |
+| store.logout 兜底 | `stores/auth.ts` `logout()` try/catch/finally：后端报错也清 `user` 与 `unauthorizedReason` | 主动登出不应显示失效提示条 |
+
+### 12.2 验证结果
+
+- **自动化**：`test_auth.py` **26 passed**（既有 12 + 新增 14；§7.1 表为 12 条概览，实施时细化拆出 4 条小用例：`access_and_refresh_share_sid`、`logout_message_no_longer_claims_all_tokens`、`second_logout_with_revoked_token_is_401`、`token_version_bump_revokes_all_sessions`）；`test_admin_users.py` + 全部 unit **583 passed**；`npm run build`（tsc + vite）通过。
+- **实时 E2E**（走 Vite 代理 `5273 → 8090`，临时账号）：**28 项断言全过** —— 多端共存（独立 `sid`）、A 端 logout 只踢自己（B `/me` 200 且 refresh 200）、无 `sid` 旧令牌 401、重置口令全踢、`logout-all` 全踢且不影响其他账号、新口令/重登可用。
+- **浏览器实测**（BSK，暗色主题）：聊天页 / 管理端确认弹窗几何 384×167 居中、文字无截断遮挡、按钮对齐；取消保持登录、确认后回登录页且无失效提示条；`logout-all` 踢出后登录页出现「登录已失效（已在其他设备退出，或口令被重置），请重新登录」，输入即清除。
+- **已知边界**（同 §2.2 / §9）：SSE 请求 401 不续期（既有行为，列 follow-up）；签名图片 URL（HMAC 300s）不随登出失效；`sessionStorage` 按标签隔离（D4=A）；开发态修改 `stores/auth.ts` 后已打开标签可能停在「加载中…」，F5 刷新即恢复。
