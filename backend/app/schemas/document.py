@@ -48,6 +48,17 @@ class VersionListResponse(BaseModel):
     versions: list[DocumentItem]
 
 
+class DocumentTextResponse(BaseModel):
+    """管理端读取规范化文本的响应（预览抽屉对扫描件 PDF 的回退数据源）。
+
+    与 User 端 `/api/documents/{id}/text` 不同：这里只给 `document_id + text`，
+    不带 `char_offset_index` —— 管理端预览只是展示全文，不做偏移 → 分块的映射。
+    """
+
+    document_id: str
+    text: str
+
+
 class ChunkItem(BaseModel):
     chunk_index: int
     page: int

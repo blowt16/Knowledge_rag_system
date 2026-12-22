@@ -346,6 +346,61 @@ async def get_versions(group_id: str) -> dict:
     return {"doc_group_id": group_id, "versions": [_doc_item(r) for r in rows]}
 
 
+async def get_source_file(document_id: str) -> dict | None:
+    """管理端预览/下载**原件** —— 不套检索期 ACL/状态过滤（管理员视角）。
+
+    ⚠️ 与 User 端 `/api/documents/{id}/file` 的区别：那边走 `filters.can_access`，
+       停用 / 未生效 / 未授权一律 404。管理端列表里本来就能看到停用、索引失败、
+       未生效的文档，管理员要能点开看原件 —— 否则「管理」这些文档时连原文都打不开。
+       权限边界由路由本身把守（`require_role("admin")`）。
+
+    文件不在（换机器、被清掉）与文档不存在一样返回 `None` —— 调用方统一 404。
+    """
+    async with db.tx() as conn:
+        row = await conn.fetchrow(
+            "SELECT filename, file_type, source_path FROM documents WHERE id = $1",
+            document_id,
+        )
+    if row is None or not row["source_path"]:
+        return None
+    path = Path(row["source_path"])
+    try:
+        if not path.is_file():
+            return None
+    except OSError:
+        return None
+    return {"path": path, "filename": row["filename"], "file_type": row["file_type"]}
+
+
+async def get_normalized_text(document_id: str) -> str | None:
+    """管理端读取**规范化文本**（清洗 / OCR 之后的入库全文）—— 不套 ACL/状态过滤。
+
+    ⚠️ 为什么要它：扫描件 PDF 的每一页都是一张图片，**没有内嵌文字层**，
+       pdf.js 文本层渲染完是空的 —— 预览里选不中字。入库时这类页已由 MinerU OCR，
+       识别文本落在 `documents.normalized_text_path`，抽屉据此提供可选中 / 可复制的
+       OCR 文本视图。管理端与 `/file` 同一口径：停用 / 未生效 / 受限文档也要能看
+       （管理员视角），权限边界由路由的 `require_role("admin")` 把守。
+
+    与 User 端 `/api/documents/{id}/text` 的区别：那边走 `filters.can_access`，
+    且额外返回 `char_offset_index`（偏移索引，本轮预览用不到）。
+    文件缺失（未跑完入库 / 被清掉）与文档不存在一样返回 `None` —— 调用方统一 404。
+    """
+    async with db.tx() as conn:
+        row = await conn.fetchrow(
+            "SELECT normalized_text_path FROM documents WHERE id = $1",
+            document_id,
+        )
+    if row is None or not row["normalized_text_path"]:
+        return None
+    path = Path(row["normalized_text_path"])
+    try:
+        if not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 async def get_chunks_preview(document_id: str, *, page: int = 1,
                              page_size: int = 20) -> dict:
     """分块预览（§4.3.2）—— **只读预览，不做编辑**。

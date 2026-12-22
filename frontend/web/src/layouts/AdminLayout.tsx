@@ -7,6 +7,7 @@
  *    Tailwind 的 preflight 是全局重置，接入后已用 bsk 回归过那两页的版式。
  */
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Moon, Sun } from 'lucide-react'
 
@@ -15,6 +16,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { AdminDrawerSlotContext } from './admin-drawer'
 import { useAuth } from '@/stores/auth'
 import { useTheme } from '@/stores/theme'
 
@@ -50,6 +52,9 @@ export default function AdminLayout() {
   const [evalOpen, setEvalOpen] = useState(true)
   // 退出登录确认框（与文档管理/会话删除同用 AlertDialog，不用原生 confirm）
   const [confirmLogout, setConfirmLogout] = useState(false)
+  // 右侧抽屉（文档管理 → 点击文档名看原文）。放在这里渲染，才是 <main> 的
+  // flex 兄弟节点 —— 展开时挤窄 <main>（推拉式），而不是盖在表格上
+  const [drawer, setDrawer] = useState<ReactNode>(null)
   // 父项在任一子页时都算「当前所在」，否则点进子页后侧栏像什么都没选中
   const inEval = location.pathname.startsWith('/admin/eval')
 
@@ -128,8 +133,13 @@ export default function AdminLayout() {
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto p-6">
-        <Outlet />
+        <AdminDrawerSlotContext.Provider value={setDrawer}>
+          <Outlet />
+        </AdminDrawerSlotContext.Provider>
       </main>
+
+      {/* 抽屉插槽：与 <main> 并列的 flex 子节点（宽度 flexBasis 由 DocumentDrawer 控制） */}
+      {drawer}
 
       <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
         <AlertDialogContent>

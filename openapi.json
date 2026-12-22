@@ -898,6 +898,100 @@
         }
       }
     },
+    "/api/admin/documents/{document_id}/file": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Document File",
+        "description": "管理端预览 / 下载原件（§4.3 文档管理「点击名称看原文」）。\n\n⚠️ 管理员可看**任意状态**（停用 / 索引失败 / 未生效 / 受限）的文档原件 ——\n   与 User 端 `/api/documents/{id}/file` 的 ACL 不是同一条路：那边面向检索用户，\n   这里由 `require_role(\"admin\")` 把守。文件缺失与文档不存在统一 404。",
+        "operationId": "get_document_file_api_admin_documents__document_id__file_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/documents/{document_id}/text": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Document Text",
+        "description": "管理端读取**规范化文本**（含扫描件 OCR 文本）—— 预览抽屉的扫描件回退数据源。\n\n⚠️ 为什么要这个接口：扫描件 PDF 没有内嵌文字层，pdf.js 渲染出来只有画布、\n   文本层里没有可选中的文字。入库时 MinerU 的 OCR 结果已写进\n   `normalized_text_path`，前端靠它提供「OCR 文本」视图。\n   与 `/file` 同一口径：管理员可看**任意状态**（停用 / 未生效 / 受限）的文档，\n   权限由 `require_role(\"admin\")` 把守；文档或文本文件缺失统一 404。",
+        "operationId": "get_document_text_api_admin_documents__document_id__text_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentTextResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/documents/{document_id}/chunks": {
       "get": {
         "tags": [
@@ -3225,6 +3319,25 @@
           "has_more"
         ],
         "title": "DocumentListResponse"
+      },
+      "DocumentTextResponse": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "text"
+        ],
+        "title": "DocumentTextResponse",
+        "description": "管理端读取规范化文本的响应（预览抽屉对扫描件 PDF 的回退数据源）。\n\n与 User 端 `/api/documents/{id}/text` 不同：这里只给 `document_id + text`，\n不带 `char_offset_index` —— 管理端预览只是展示全文，不做偏移 → 分块的映射。"
       },
       "EvalCaseCreate": {
         "properties": {

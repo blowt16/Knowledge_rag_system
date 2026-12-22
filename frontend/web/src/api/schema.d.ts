@@ -347,6 +347,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Document File
+         * @description 管理端预览 / 下载原件（§4.3 文档管理「点击名称看原文」）。
+         *
+         *     ⚠️ 管理员可看**任意状态**（停用 / 索引失败 / 未生效 / 受限）的文档原件 ——
+         *        与 User 端 `/api/documents/{id}/file` 的 ACL 不是同一条路：那边面向检索用户，
+         *        这里由 `require_role("admin")` 把守。文件缺失与文档不存在统一 404。
+         */
+        get: operations["get_document_file_api_admin_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/documents/{document_id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Document Text
+         * @description 管理端读取**规范化文本**（含扫描件 OCR 文本）—— 预览抽屉的扫描件回退数据源。
+         *
+         *     ⚠️ 为什么要这个接口：扫描件 PDF 没有内嵌文字层，pdf.js 渲染出来只有画布、
+         *        文本层里没有可选中的文字。入库时 MinerU 的 OCR 结果已写进
+         *        `normalized_text_path`，前端靠它提供「OCR 文本」视图。
+         *        与 `/file` 同一口径：管理员可看**任意状态**（停用 / 未生效 / 受限）的文档，
+         *        权限由 `require_role("admin")` 把守；文档或文本文件缺失统一 404。
+         */
+        get: operations["get_document_text_api_admin_documents__document_id__text_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/documents/{document_id}/chunks": {
         parameters: {
             query?: never;
@@ -1134,6 +1184,19 @@ export interface components {
             page_size: number;
             /** Has More */
             has_more: boolean;
+        };
+        /**
+         * DocumentTextResponse
+         * @description 管理端读取规范化文本的响应（预览抽屉对扫描件 PDF 的回退数据源）。
+         *
+         *     与 User 端 `/api/documents/{id}/text` 不同：这里只给 `document_id + text`，
+         *     不带 `char_offset_index` —— 管理端预览只是展示全文，不做偏移 → 分块的映射。
+         */
+        DocumentTextResponse: {
+            /** Document Id */
+            document_id: string;
+            /** Text */
+            text: string;
         };
         /** EvalCaseCreate */
         EvalCaseCreate: {
@@ -2656,6 +2719,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_file_api_admin_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_text_api_admin_documents__document_id__text_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTextResponse"];
                 };
             };
             /** @description Validation Error */

@@ -667,3 +667,99 @@ async def test_list_survives_a_null_source_path(client, admin, doc):
     assert r.status_code == 200, r.text
     row = next(x for x in r.json()["items"] if x["id"] == doc["id"])
     assert row["size_bytes"] is None
+
+
+# ============================================================
+# 管理端原件预览 / 下载（文档管理「点击名称看原文」）
+# ============================================================
+
+async def test_admin_file_returns_source_bytes(client, admin, doc):
+    """管理员取原件：200 + 原始字节 + 正确的媒体类型与文件名。"""
+    async with db.tx() as conn:
+        path = await conn.fetchval("SELECT source_path FROM documents WHERE id=$1", doc["id"])
+    expected = Path(path).read_bytes()
+
+    r = await client.get(f"/api/admin/documents/{doc['id']}/file", headers=_h(admin))
+    assert r.status_code == 200, r.text
+    assert r.content == expected
+    assert r.headers["content-type"].startswith("text/plain")
+
+
+async def test_admin_file_works_for_disabled_and_future_documents(client, admin, doc):
+    """⚠️ 停用 / 未生效文档也要能看原件 —— 管理端列表里本来就有它们。
+
+    与 User 端 `/api/documents/{id}/file`（走 `can_access`，非 active 一律 404）不同：
+    管理员在「文档管理」里点开一份已停用的文档，不能得到「文档不存在」。
+    """
+    r = await client.patch(f"/api/admin/documents/{doc['id']}",
+                           json={"status": "disabled"}, headers=_h(admin))
+    assert r.status_code == 200, r.text
+    r = await client.get(f"/api/admin/documents/{doc['id']}/file", headers=_h(admin))
+    assert r.status_code == 200, r.text
+    assert r.content
+
+    future = (date.today() + timedelta(days=30)).isoformat()
+    r = await client.patch(f"/api/admin/documents/{doc['id']}",
+                           json={"status": "active", "effective_date": future},
+                           headers=_h(admin))
+    assert r.status_code == 200, r.text
+    r = await client.get(f"/api/admin/documents/{doc['id']}/file", headers=_h(admin))
+    assert r.status_code == 200, r.text
+
+
+async def test_admin_file_unknown_or_missing_source_is_404(client, admin, doc):
+    r = await client.get(f"/api/admin/documents/{uuid.uuid4().hex}/file", headers=_h(admin))
+    assert r.status_code == 404, r.text
+
+    async with db.tx() as conn:
+        await conn.execute(
+            "UPDATE documents SET source_path = 'D:/__definitely_not_here__/x.pdf' "
+            "WHERE id = $1", doc["id"])
+    r = await client.get(f"/api/admin/documents/{doc['id']}/file", headers=_h(admin))
+    assert r.status_code == 404, r.text
+
+
+async def test_admin_file_requires_admin_role(client, student, doc):
+    r = await client.get(f"/api/admin/documents/{doc['id']}/file", headers=_h(student))
+    assert r.status_code == 403, r.text
+
+
+# ============================================================
+# 管理端规范化文本（扫描件预览的 OCR 文本回退）
+# ============================================================
+
+async def test_admin_text_returns_normalized_text(client, admin, doc):
+    """管理端 `/text`：200 + `{document_id, text}`，正文是入库的规范化文本。"""
+    r = await client.get(f"/api/admin/documents/{doc['id']}/text", headers=_h(admin))
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["document_id"] == doc["id"]
+    assert doc["marker"] in data["text"], "规范化文本就该是入库时写出的那份正文"
+
+
+async def test_admin_text_works_for_disabled_and_future_documents(client, admin, doc):
+    """⚠️ 停用 / 未生效文档的文本也要能读 —— 与 `/file` 同一口径（管理员视角）。"""
+    r = await client.patch(f"/api/admin/documents/{doc['id']}",
+                           json={"status": "disabled"}, headers=_h(admin))
+    assert r.status_code == 200, r.text
+    r = await client.get(f"/api/admin/documents/{doc['id']}/text", headers=_h(admin))
+    assert r.status_code == 200, r.text
+    assert doc["marker"] in r.json()["text"]
+
+
+async def test_admin_text_unknown_or_missing_is_404(client, admin, doc):
+    r = await client.get(f"/api/admin/documents/{uuid.uuid4().hex}/text", headers=_h(admin))
+    assert r.status_code == 404, r.text
+    assert r.json()["code"] == "not_found"
+
+    async with db.tx() as conn:
+        await conn.execute(
+            "UPDATE documents SET normalized_text_path = "
+            "'D:/__definitely_not_here__/x.txt' WHERE id = $1", doc["id"])
+    r = await client.get(f"/api/admin/documents/{doc['id']}/text", headers=_h(admin))
+    assert r.status_code == 404, r.text
+
+
+async def test_admin_text_requires_admin_role(client, student, doc):
+    r = await client.get(f"/api/admin/documents/{doc['id']}/text", headers=_h(student))
+    assert r.status_code == 403, r.text

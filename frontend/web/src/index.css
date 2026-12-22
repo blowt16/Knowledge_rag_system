@@ -100,6 +100,7 @@ input, textarea { font: inherit; }
 /* 通用链接按钮（聊天页与登录页共用；管理端只走 Tailwind，不碰这个类） */
 .link { background: none; border: 0; color: var(--brand); padding: 0; text-decoration: none; }
 .link:hover { text-decoration: underline; }
+.link:disabled { opacity: .5; cursor: not-allowed; text-decoration: none; }
 
 /* 图标按钮：抽屉关闭、侧栏行操作都用它 —— 40px 的点击区，图标本体小 */
 .icon-btn {
@@ -108,6 +109,7 @@ input, textarea { font: inherit; }
   border: 0; border-radius: 6px; background: none; color: var(--app-muted);
 }
 .icon-btn:hover { background: var(--c-hover); color: var(--fg); }
+.icon-btn:disabled { opacity: .35; cursor: not-allowed; background: none; }
 .icon-btn.danger:hover { color: var(--danger); }
 
 /* 滚动条：默认样式在深色下是一条刺眼的白槽 */
@@ -469,34 +471,106 @@ input, textarea { font: inherit; }
 .drawer-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .pdf-viewport { height: 100%; }
 .drawer-body { flex: 1; min-height: 0; position: relative; overflow: auto; }
-.zoom-value { min-width: 38px; text-align: center; font-variant-numeric: tabular-nums; }
+.zoom-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+/* 缩放百分比是个按钮：点一下恢复 100%（PDF 阅读器里的常见手势） */
+.zoom-value { border: 0; background: none; padding: 2px 5px; border-radius: 6px; color: var(--app-muted); }
+.zoom-value:hover { background: var(--c-hover); color: var(--fg); }
 .pdf-loading { padding: 14px 16px; }
 
-/* 原文整份渲染：连续多页 + 按比例叠的高亮框 */
+/* 原文整份渲染：连续多页 + 按比例叠的高亮框 + 可选中文本层 */
 /* ⚠️ 这里是**真正的滚动容器**，必须显式撑满 + 自己滚：
    只写 padding 的话它会跟着内容一起长高（实测 clientHeight = scrollHeight = 23387px），
    结果整个抽屉一起变长、根本滚不动 —— 而「滚不动」又连带让懒渲染失效
    （所有页永远都在视口里，于是全被渲染）。 */
-.pdf-scroll { height: 100%; overflow-y: auto; padding: 14px; }
-.pdf-inner { margin: 0 auto; }
+/* ⚠️ 滚动容器**不可选中**：拖选终点越过文本层边界（页右缘/页下缘/空白）时，
+   浏览器会把焦点解析到容器里 DOM 顺序的下一个文本节点 —— PDF 文本流顺序错乱
+   （页脚排最前），症状是选一行却变成选中整页多行。只有 `.textLayer` 内部可选中。
+   md/txt 的 `.doc-text` 在另一个容器里，不受影响。 */
+.pdf-scroll { height: 100%; overflow: auto; padding: 14px; user-select: none; -webkit-user-select: none; }
+.pdf-inner { width: 100%; margin: 0 auto; }
 .pdf-page {
   position: relative; margin: 0 auto 12px; background: #fff;
   box-shadow: 0 1px 6px rgba(0, 0, 0, .12); border-radius: 3px; overflow: hidden;
+  /* 让页内的 z-index 分层（canvas < 高亮 < 文本层 < 页码）各自成岛，别串到别的页 */
+  isolation: isolate;
 }
-.pdf-canvas { display: block; width: 100%; height: 100%; }
+.pdf-canvas { display: block; width: 100%; height: 100%; position: relative; z-index: 0; }
 /* 页码角标：整份滚动时才分得清翻到第几页 */
 .pdf-page-no {
-  position: absolute; right: 6px; bottom: 4px;
+  position: absolute; right: 6px; bottom: 4px; z-index: 3;
   font-size: 11px; color: #9aa3af; background: rgba(255, 255, 255, .82);
-  padding: 0 5px; border-radius: 4px; pointer-events: none;
+  padding: 0 5px; border-radius: 4px; pointer-events: none; user-select: none;
 }
 /* 引用所在页给个左边条，一眼看出「跳到了哪一页」 */
 .pdf-page.cited { box-shadow: 0 1px 6px rgba(0, 0, 0, .12), 0 0 0 2px var(--brand); }
 .pdf-highlight {
-  position: absolute; pointer-events: none; border-radius: 2px;
+  position: absolute; z-index: 1; pointer-events: none; border-radius: 2px;
   background: rgba(250, 204, 21, .38);
   box-shadow: 0 0 0 1px rgba(202, 138, 4, .55) inset;
 }
+
+/* pdf.js 文本层（取自 pdf_viewer.css 的最小集）—— 透明文字叠在 canvas 上：
+   位置/字号由 TextLayer 用 `--scale-factor` 算，选中时只露出 ::selection 底色。
+   少了这段样式，文字会变成一坨黑色实心字盖住原文，或者根本选不中。 */
+.textLayer {
+  position: absolute; inset: 0; z-index: 2; overflow: clip;
+  text-align: initial; line-height: 1; opacity: 1;
+  -webkit-text-size-adjust: none; text-size-adjust: none;
+  forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText;
+  user-select: text; -webkit-user-select: text;
+}
+/* 文本层里的 span / br 必须显式恢复可选中（父级 .pdf-scroll 是 none） */
+.textLayer :is(span, br) {
+  color: transparent; position: absolute; white-space: pre; cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text; user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) { z-index: 1; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer ::selection { background: rgba(37, 99, 235, .28); }
+.textLayer br::selection { background: transparent; }
+/* 选区钳制占位（pdf.js TextLayerBuilder 的 endOfContent 机制）——
+   拖到行尾/页边空白时鼠标命中它而不是下一行文字，否则选区会跳成多行。
+   必须写在 `.textLayer > :not(.markedContent) { z-index: 1 }` 之后才能压到文字下面。 */
+.textLayer .endOfContent {
+  display: block; position: absolute; inset: 100% 0 0; z-index: 0;
+  cursor: default; user-select: none;
+}
+.textLayer .endOfContent.active { top: 0; }
+
+/* 纯文本预览（md / txt）：字号随缩放变化 */
+.doc-text-scroll { height: 100%; overflow: auto; padding: 16px 18px; }
+.doc-text {
+  margin: 0 auto; max-width: 820px; padding: 26px 30px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  color: var(--fg); line-height: 1.8; white-space: pre-wrap; word-break: break-word;
+  font-family: inherit; user-select: text;
+}
+/* 不支持在线预览的格式（docx / pptx）/ 加载失败：居中说明 + 下载入口 */
+.doc-fallback {
+  height: 100%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px; padding: 32px 24px;
+  text-align: center; color: var(--app-muted);
+}
+.doc-fallback p { margin: 0; }
+.doc-fallback-title {
+  font-weight: 600; color: var(--fg); max-width: 100%; overflow-wrap: anywhere;
+}
+.doc-fallback-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+.doc-fallback .btn-new { padding: 7px 16px; }
+
+/* 文档管理：文档名称可点击 → 打开原文预览（推拉式抽屉）。
+   平时是普通标题，**任何状态都不加下划线**（悬停时只变品牌色，提示可点但不抢眼）。 */
+.doc-title-btn {
+  display: inline-block; max-width: 100%; padding: 0; border: 0; background: none;
+  text-align: left; font-weight: 500; color: var(--fg);
+  text-decoration: none;
+  transition: color .15s;
+}
+.doc-title-btn:hover { color: var(--brand); text-decoration: none; }
+.doc-title-btn.active { color: var(--brand); text-decoration: none; }
+.doc-title-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
 /* ⚠️ 原文页是**白纸黑字**，深色模式下不能跟着变成深底 —— 否则对比全反了 */
 .dark .pdf-page { background: #fff; }
 .drawer-error { padding: 10px 16px; color: var(--danger); font-size: 13px; }
@@ -505,6 +579,28 @@ input, textarea { font: inherit; }
   background: var(--c-quote); border-bottom: 1px solid var(--line);
 }
 .locate-note.level-L4 { color: var(--c-warn-fg); background: var(--c-warn-bg); }
+/* 扫描件 PDF 的视图切换条（原件图像 / OCR 文本）—— 与抽屉头部同宽、低调分段按钮 */
+.drawer-view-switch {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 16px; border-bottom: 1px solid var(--line);
+  background: var(--c-quote);
+}
+.view-switch-btn {
+  padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--app-card); color: var(--app-muted); font-size: 12px; line-height: 1.6;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.view-switch-btn:hover { color: var(--fg); border-color: var(--app-muted); }
+.view-switch-btn.active {
+  color: var(--brand); border-color: var(--brand); background: var(--c-active);
+}
+.view-switch-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.view-switch-note { margin-left: 2px; }
+/* OCR 文本里按 char_start/char_end 标出的引用片段（扫描件无 bbox，用文本偏移兜底） */
+.doc-text-mark {
+  background: rgba(250, 204, 21, .38); color: inherit; border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(202, 138, 4, .45) inset; padding: 0;
+}
 
 @theme inline {
   --font-heading: var(--font-sans);

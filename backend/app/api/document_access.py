@@ -57,6 +57,11 @@ _MEDIA_TYPES = {
 }
 
 
+def media_type_for(file_type: str | None) -> str:
+    """文件类型 → 响应媒体类型。管理端预览与 User 端原件共用这一份口径。"""
+    return _MEDIA_TYPES.get(file_type or "", "application/octet-stream")
+
+
 # ---- 可见性（唯一入口）--------------------------------------------------
 
 async def _visible_document(document_id: str, user, include_restricted: bool) -> dict:
@@ -118,7 +123,7 @@ async def get_file(document_id: str, user: CurrentUser, include_restricted: bool
     headers = {"X-Escalated": "true"} if doc["escalated"] else {}
     return FileResponse(
         path,
-        media_type=_MEDIA_TYPES.get(doc["file_type"], "application/octet-stream"),
+        media_type=media_type_for(doc["file_type"]),
         filename=doc["filename"],
         headers=headers,
     )

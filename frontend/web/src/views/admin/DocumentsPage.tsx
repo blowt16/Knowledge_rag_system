@@ -36,6 +36,8 @@ import {
   deleteDocument, listRoles,
 } from '@/api/admin'
 import type { ChunkItem, DocumentItem, RoleItem } from '@/api/admin'
+import { DocumentDrawer } from '@/components/DocumentDrawer'
+import { useAdminDrawerSlot } from '@/layouts/admin-drawer'
 
 const STATUS_LABEL: Record<string, string> = {
   active: '生效中', disabled: '已停用', indexing: '索引中', failed: '失败',
@@ -100,15 +102,51 @@ export default function DocumentsPage() {
   const [pendingDelete, setPendingDelete] = useState<DocumentItem | null>(null)
   const [chunksOf, setChunksOf] = useState<DocumentItem | null>(null)
   const [upload, setUpload] = useState<UploadProgress | null>(null)
+  // 正在右侧抽屉里预览原件的文档（点击文档名称打开；再点一次 / 点 × / Esc 关闭）
+  const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null)
+  const setDrawer = useAdminDrawerSlot()
   const fileInput = useRef<HTMLInputElement>(null)
   const pageSize = 20
+
+  // 把原文抽屉放进 AdminLayout 的右侧插槽（与 <main> 并列的 flex 子节点）——
+  // 展开时挤窄表格而不是盖住它，与问答页的抽拉观感一致。
+  // key 带上文档 id：切换文档时整只抽屉重建（不会残留上一份的 PDF / 缩放 / 选区）。
+  useEffect(() => {
+    if (!setDrawer) return
+    setDrawer(previewDoc ? (
+      <DocumentDrawer
+        key={previewDoc.id}
+        preview={{
+          id: previewDoc.id,
+          title: previewDoc.title,
+          fileType: previewDoc.file_type,
+          filename: previewDoc.filename,
+        }}
+        // 左侧还有 224px 的导航侧栏 —— 连同内容区一起留够 584px，别把表格挤没
+        reservedWidth={584}
+        onClose={() => setPreviewDoc(null)}
+      />
+    ) : null)
+    return () => { setDrawer(null) }
+  }, [previewDoc, setDrawer])
 
   const load = useCallback(async () => {
     try {
       const r = await listDocuments({ status, visibility, q, page, page_size: pageSize })
-      setItems(r.items ?? [])
+      const list = r.items ?? []
+      setItems(list)
       setTotal(r.total)
       setError('')
+      // 刷新列表时同步正在预览的那条：改过标题 / 状态后抽屉标题跟着变，
+      // 而不是永远停在点开那一刻的旧数据（对象没变就不 set，避免多余重渲染）
+      setPreviewDoc((prev) => {
+        if (!prev) return prev
+        const fresh = list.find((x) => x.id === prev.id)
+        if (!fresh) return prev
+        return fresh.title === prev.title && fresh.status === prev.status
+          && fresh.filename === prev.filename
+          ? prev : fresh
+      })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -276,14 +314,24 @@ export default function DocumentsPage() {
             </TableHeader>
             <TableBody>
               {items.map((d) => (
-                <TableRow key={d.id} className="group">
+                <TableRow key={d.id} className="group data-[active=true]:bg-accent/60"
+                          data-active={previewDoc?.id === d.id || undefined}>
                   <TableCell>
                     {/* ⚠️ **只有标题一行**（按负责人要求）。原来下面还有一行
                         `文件名 · 13 块` —— 那行里两样东西现在都有别处去了：
                         chunk 数成了独立一列，扩展名由「类型」列表达。
                         原始文件名放进悬停提示：现在的数据里 title 就是文件名去掉后缀，
-                        但 title 是**可改的**，改过之后文件名在列表里就没别处能看了。 */}
-                    <div className="font-medium" title={d.filename}>{d.title}</div>
+                        但 title 是**可改的**，改过之后文件名在列表里就没别处能看了。
+                        标题是按钮：点击在右侧抽屉里预览原件（再点一次关闭）。 */}
+                    <button
+                      type="button"
+                      className={`doc-title-btn${previewDoc?.id === d.id ? ' active' : ''}`}
+                      title={`点击预览原文：${d.filename}`}
+                      aria-pressed={previewDoc?.id === d.id}
+                      onClick={() => setPreviewDoc((cur) => (cur?.id === d.id ? null : d))}
+                    >
+                      {d.title}
+                    </button>
                   </TableCell>
                   <TableCell className="text-sm">
                     {TYPE_LABEL[d.file_type] ?? d.file_type.toUpperCase()}
@@ -313,7 +361,7 @@ export default function DocumentsPage() {
                   <TableCell className="text-sm tabular-nums">
                     {fmtUploaded(d.created_at)}
                   </TableCell>
-                  <TableCell className="sticky right-0 z-10 space-x-1 border-l border-border bg-card group-hover:bg-muted/50">
+                  <TableCell className="sticky right-0 z-10 space-x-1 border-l border-border bg-card group-hover:bg-muted/50 group-data-[active=true]:bg-accent/60">
                     <Button variant="success" size="xs"
                             onClick={() => setChunksOf(d)}>分块</Button>
                     <Button variant="info" size="xs"
@@ -332,7 +380,7 @@ export default function DocumentsPage() {
               ))}
               {items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={10} className="text-center text-sm text-muted-foreground">
                     没有符合条件的文档
                   </TableCell>
                 </TableRow>
@@ -400,6 +448,8 @@ export default function DocumentsPage() {
               onClick={() => {
                 const d = pendingDelete!
                 setPendingDelete(null)
+                // 正在预览的文档被删了：抽屉里的原件已无对应记录，一并收起
+                if (previewDoc?.id === d.id) setPreviewDoc(null)
                 void run(d.id, () => deleteDocument(d.id))
               }}>
               确认删除
