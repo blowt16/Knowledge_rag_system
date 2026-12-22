@@ -38,6 +38,13 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 # ---- JWT ---------------------------------------------------------------
 
+# ---------------------------------------------------------------- 令牌载荷声明
+#   sub/role/tv/type — 原有；sid 为 2026-12-22 会话级撤销新增（§3.7.1 修订）：
+#   access 与 refresh 共用同一个 sid（一次登录 = 一行 user_sessions），
+#   登出只撤销当前 sid，多端登录互不影响。见
+#   docs/superpowers/specs/2026-12-22-session-scoped-revocation-design.md
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -50,13 +57,18 @@ def _encode(payload: dict[str, Any]) -> str:
     )
 
 
-def create_access_token(user_id: str, role: str, token_version: int) -> str:
-    """access_token：15 分钟（§3.7.1）。"""
+def create_access_token(user_id: str, role: str, token_version: int, *,
+                        session_id: str) -> str:
+    """access_token：15 分钟（§3.7.1）。
+
+    `session_id` 是必填关键字参数（不给默认值）—— 避免漏传出「无 sid 令牌」。
+    """
     minutes = int(cfg("auth.access_token_minutes", 15))
     return _encode({
         "sub": user_id,
         "role": role,
         "tv": token_version,
+        "sid": session_id,
         "type": TOKEN_TYPE_ACCESS,
         "iat": _now(),
         "exp": _now() + timedelta(minutes=minutes),
@@ -64,13 +76,15 @@ def create_access_token(user_id: str, role: str, token_version: int) -> str:
     })
 
 
-def create_refresh_token(user_id: str, role: str, token_version: int) -> str:
+def create_refresh_token(user_id: str, role: str, token_version: int, *,
+                         session_id: str) -> str:
     """refresh_token：7 天（§3.7.1）。不轮换 —— 刷新时原样返回。"""
     days = int(cfg("auth.refresh_token_days", 7))
     return _encode({
         "sub": user_id,
         "role": role,
         "tv": token_version,
+        "sid": session_id,
         "type": TOKEN_TYPE_REFRESH,
         "iat": _now(),
         "exp": _now() + timedelta(days=days),

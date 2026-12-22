@@ -3,12 +3,22 @@ import { Moon, Sun } from 'lucide-react'
 import { useAuth } from '../../stores/auth'
 import { useTheme } from '../../stores/theme'
 import { loadCredentials, saveCredentials } from '../../lib/credentials'
+import type { UnauthorizedReason } from '../../api/client'
+
+/** 被动失效原因 → 登录页提示文案（区分「被踢/口令被重置」与普通过期）。 */
+function reasonText(reason: UnauthorizedReason): string {
+  if (reason.code === 'token_revoked' || reason.code === 'refresh_expired') {
+    return '登录已失效（已在其他设备退出，或口令被重置），请重新登录'
+  }
+  return reason.message || '登录已失效，请重新登录'
+}
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
-  const { login, loading, error, clearError } = useAuth()
+  const { login, loading, error, clearError, unauthorizedReason, clearUnauthorizedReason } =
+    useAuth()
   const { theme, toggle: toggleTheme } = useTheme()
 
   // 挂载时读一次存档并回填
@@ -52,6 +62,12 @@ export default function LoginPage() {
         <h1>校园政策咨询检索系统</h1>
         <p className="muted">请使用管理员分配的账号登录</p>
 
+        {/* 被动失效提示（被踢下线 / 口令被重置 / 刷新令牌过期）——
+            没有这条时前端只会静默跳回登录页，用户不知道发生了什么。 */}
+        {unauthorizedReason && (
+          <div className="error" role="status">{reasonText(unauthorizedReason)}</div>
+        )}
+
         <label>
           用户名
           <input
@@ -60,6 +76,7 @@ export default function LoginPage() {
             onChange={(e) => {
               setUsername(e.target.value)
               clearError()
+              clearUnauthorizedReason()
             }}
             required
           />
@@ -74,6 +91,7 @@ export default function LoginPage() {
             onChange={(e) => {
               setPassword(e.target.value)
               clearError()
+              clearUnauthorizedReason()
             }}
             required
           />

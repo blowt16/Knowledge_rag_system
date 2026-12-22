@@ -284,7 +284,7 @@ core/deps.py      构造 UserContext
 
 > 这条是**前后端并行开工第一天就会撞上的**问题：后端按 Bearer 头实现鉴权，前端用 `EventSource` 就永远连不上。必须在 M0 钉死 SSE 协议时一并确定（见第七章的 M0 交付）。
 
-**`token_version` 的校验**（撤销机制，见 3.7.1）：JWT 载荷带 `tv` 声明，`security.py` 解码后**与 `users.token_version` 比对**——不等即拒（401）。这一步是**每次请求一次查库**；`users` 表小、且按 `id` 主键查，开销可忽略。
+**`token_version` 与 `sid` 的校验**（撤销机制，见 3.7.1；2026-12-22 起为会话级）：JWT 载荷带 `tv` 与 `sid` 声明，`deps.current_user` 每次请求用**一次 DB 往返**（`users LEFT JOIN user_sessions`）校验会话存在/未撤销/未过期、`tv == users.token_version`、`is_active`，任一不满足即 401。`users` 表小、按 `id` 主键查、`user_sessions` 按 `id` 主键查，开销可忽略。
 
 #### 3.2.3 可观测性
 
@@ -632,7 +632,7 @@ DELETE FROM session_locks WHERE session_id = $1 AND holder = $2;
 | username | TEXT UNIQUE | |
 | password_hash | TEXT | bcrypt |
 | role | TEXT | student / staff / admin |
-| **token_version** | INTEGER | **令牌版本，默认 0**；自增即让该用户所有已签发令牌失效（见 3.7.1） |
+| **token_version** | INTEGER | **令牌版本，默认 0**；自增即让该用户所有已签发令牌失效（见 3.7.1）。2026-12-22 起只用于**全局强制失效**（重置口令/停用/改角色/删除用户），日常登出走会话级 `user_sessions` |
 | created_at | TIMESTAMPTZ | |
 
 **`documents`** — 核心表
@@ -2323,24 +2323,28 @@ GET  /api/auth/me
 
 **令牌生命周期与撤销（口径必须钉死）**
 
-**撤销机制用 `users.token_version`**（字段见 3.3.1）：JWT 载荷带 `tv` 声明，`security.py` 解码后与库里的 `token_version` 比对，**不等即 401**。
+> **⚠️ 2026-12-22 修订：撤销粒度从「用户级」改为「会话级」** —— 多人同账号登录时，原实现任一端「退出」会让该账号**所有设备**一起掉线、静默跳回登录页。现在 JWT 增加 `sid` 声明（一次登录 = 一行 `user_sessions`），`/logout` 只撤销当前会话；`users.token_version` 保留为**全局强制失效开关**。完整设计（含迁移、测试、上线步骤）见 `docs/superpowers/specs/2026-12-22-session-scoped-revocation-design.md`。
+
+**撤销机制**：JWT 载荷带 `tv` 与 `sid` 声明。`deps.current_user` 每请求一次 DB 往返（`users LEFT JOIN user_sessions`）校验：会话行存在、`revoked_at IS NULL`、`expires_at > now()`（固定 7 天，不随 refresh 顺延）、`tv == users.token_version`、`is_active`；任一不满足即 401（对外 `token_revoked` / `account_disabled`，细分原因只进 audit `reason`）。
 
 | 接口 | 语义 |
 |---|---|
-| `POST /api/auth/login` | 签发 `access_token`（**15 分钟**）+ `refresh_token`（**7 天**），两者都带当前 `tv` |
-| `POST /api/auth/refresh` | 校验 `refresh_token` 的签名 + 未过期 + **`tv` 匹配**；通过后签发**新的 access_token**（`refresh_token` **原样返回、不轮换**） |
-| `POST /api/auth/logout` | **`token_version += 1`** → 该用户**所有已签发令牌立即失效**（access 与 refresh 都失效） |
+| `POST /api/auth/login` | 建一行 `user_sessions`（sid，写 UA/IP）；签发 `access_token`（**15 分钟**）+ `refresh_token`（**7 天**），两者都带当前 `tv` 与**同一个 `sid`** |
+| `POST /api/auth/refresh` | 校验签名 + 未过期 + **`tv` 匹配 + 该 `sid` 会话存在且未撤销、未过期** + 账号未停用；通过后签发**新的 access_token（沿用同 `sid`）**（`refresh_token` **原样返回、不轮换**） |
+| `POST /api/auth/logout` | **只撤销当前会话**（`user_sessions.revoked_at = now()`）→ 当前 access/refresh 立即失效；**同账号其他设备不受影响** |
+| `POST /api/auth/logout-all`（2026-12-22 新增） | 撤销该用户**全部**未撤销会话（退出所有设备；不动 `token_version`） |
 | `GET /api/auth/me` | 常规校验 |
+| 管理端 重置口令 / 停用 / 改角色 / 删除用户 | 仍 `token_version += 1` → 该用户**所有会话全部立即失效**（安全语义不退化） |
 
-> **为什么 `refresh_token` 不轮换**：轮换（每次刷新换新的 refresh_token 并作废旧的）能防重放，但需要记录"哪个 refresh_token 已被用过"——那正是 `jti` 黑名单要解决的问题，本轮不引入（见下）。**用 `token_version` 做粗粒度撤销 + 短 TTL 的 access_token**，是复杂度与安全性的平衡点。
+> **为什么 `refresh_token` 不轮换**：轮换（每次刷新换新的 refresh_token 并作废旧的）能防重放，但需要记录"哪个 refresh_token 已被用过"——那正是 `jti` 黑名单要解决的问题，本轮不引入（见下）。**用 `token_version` 做全局强制撤销 + 短 TTL 的 access_token + 会话级 `sid`**，是复杂度与安全性的平衡点。
 >
-> **粒度是「用户级」**：登出会让该用户**所有设备**的令牌失效。这对校园问答场景可接受（学生一般单设备），且比"登出后令牌还能用"安全得多。
+> ~~**粒度是「用户级」**：登出会让该用户**所有设备**的令牌失效。~~ → **2026-12-22 起粒度为「会话级」**：登出只影响当前设备/标签，见上表。
 >
-> **改密同样触发撤销**：修改密码时一并 `token_version += 1`。
+> **改密同样触发撤销**：修改密码时一并 `token_version += 1`（踢掉该账号全部会话）。
 >
-> **明确不做**：`jti` 黑名单（能精确撤销单个令牌，但需要新表 + 定期清理 + 每请求查表）。若日后要多设备独立登出，再引入。
+> **明确不做**：`jti` 黑名单（能精确撤销单个令牌，但需要新表 + 定期清理 + 每请求查表）。多设备独立登出已由 `sid` 会话表实现。
 
-> **`token_version` 的唯一代价**：每次请求多一次 `users` 表主键查询。表小、索引命中，开销可忽略——**这笔账换来的是"登出真的能登出"**。
+> **`token_version` 的代价**：每次请求多一次 `users` 表主键查询。表小、索引命中，开销可忽略——**这笔账换来的是"登出真的能登出"**。2026-12-22 起该查询与 `user_sessions` 合并为一次 `LEFT JOIN` 往返，次数不变。
 
 #### 3.7.2 User 端
 

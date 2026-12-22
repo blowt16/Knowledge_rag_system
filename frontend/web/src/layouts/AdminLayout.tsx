@@ -37,7 +37,7 @@ const linkClass = (isActive: boolean, extra = '') =>
   }`
 
 export default function AdminLayout() {
-  const { user, logout } = useAuth()
+  const { user, logout, logoutAll } = useAuth()
   // 与管理端/登录页共用同一个主题 store：一处切换，三处一致（都落在 html 的 dark 类上）
   const { theme, toggle: toggleTheme } = useTheme()
   const navigate = useNavigate()
@@ -118,6 +118,12 @@ export default function AdminLayout() {
               退出登录
             </Button>
           </div>
+          <button type="button"
+                  className="mt-2 w-full text-left text-xs text-muted-foreground hover:underline"
+                  title="退出该账号的所有设备"
+                  onClick={() => void logoutAll()}>
+            退出所有设备
+          </button>
         </div>
       </aside>
 

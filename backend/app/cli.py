@@ -55,12 +55,13 @@ async def cmd_init_db(_args: argparse.Namespace) -> int:
             "users", "documents", "ingestion_tasks", "conversations", "messages",
             "session_locks", "qa_logs", "degradation_events", "refusal_annotations",
             "eval_cases", "eval_runs", "eval_case_results", "eval_sets",
+            "user_sessions",
         }
         missing = expected - set(tables)
         if missing:
             print(f"❌ 缺少表：{sorted(missing)}")
             return 1
-        print("✅ 13 张表齐全（含 session_locks 与 eval_sets）")
+        print("✅ 14 张表齐全（含 user_sessions 与 eval_sets）")
         return 0
     finally:
         await conn.close()

@@ -33,6 +33,9 @@ class UserContext:
     username: str
     role: str
     token_version: int
+    # 会话级撤销（2026-12-22）：当前请求所属的 user_sessions.id。
+    # 带默认值 —— 内部合成构造（cli 评测、图节点、测试夹具）不经过 deps，无需逐个改。
+    session_id: str = ""
 
 
 async def current_user(
@@ -65,30 +68,73 @@ async def current_user(
               level=logging.WARNING, reason="missing_subject")
         raise Unauthorized("令牌缺少主体")
 
-    # token_version 比对（§3.7.1）—— 每次请求一次查库，users 表小、主键索引命中
+    # 会话级撤销（§3.7.1 修订）：access 必须带 sid，且该会话行存在、未撤销、未过期。
+    # 无 sid 的旧令牌一律拒绝（上线后重登一次即可换到带 sid 的新令牌）。
+    sid = payload.get("sid")
+    if not sid:
+        audit("auth.token", stage="audit.auth", ok=False,
+              level=logging.WARNING, user_id=user_id, reason="missing_sid")
+        raise Unauthorized("令牌已失效，请重新登录", code="token_revoked")
+
+    # 一次 DB 往返拿齐「用户 + 会话」：原来是单查 users 比 tv，现在 LEFT JOIN 同一往返。
+    # LEFT JOIN 才能区分「用户不存在」与「会话不存在」两种 reason（审计排障用）；
+    # 对客户端统一 token_revoked。
     async with db.tx() as conn:
         row = await conn.fetchrow(
-            "SELECT id, username, role, token_version FROM users WHERE id = $1", user_id
+            "SELECT u.id, u.username, u.role, u.token_version, u.is_active, "
+            "       s.id AS session_id, s.revoked_at, "
+            "       (s.expires_at > now()) AS session_active "
+            "  FROM users u "
+            "  LEFT JOIN user_sessions s ON s.id = $2 AND s.user_id = u.id "
+            " WHERE u.id = $1",
+            user_id, sid,
         )
     if row is None:
-        audit("auth.token", stage="audit.auth", ok=False,
-              level=logging.WARNING, user_id=user_id,
-              reason="user_not_found")
+        audit("auth.token", stage="audit.auth", ok=False, level=logging.WARNING,
+              user_id=user_id, reason="user_not_found")
         raise Unauthorized("用户不存在")
 
+    if row["session_id"] is None:
+        audit("auth.token", stage="audit.auth", ok=False, level=logging.WARNING,
+              user_id=row["id"], username=row["username"], role=row["role"],
+              reason="session_not_found")
+        raise Unauthorized("令牌已失效，请重新登录", code="token_revoked")
+
+    if row["revoked_at"] is not None:
+        audit("auth.token", stage="audit.auth", ok=False, level=logging.WARNING,
+              user_id=row["id"], username=row["username"], role=row["role"],
+              session_id=row["session_id"], reason="session_revoked")
+        raise Unauthorized("令牌已失效，请重新登录", code="token_revoked")
+
+    if not row["session_active"]:
+        audit("auth.token", stage="audit.auth", ok=False, level=logging.WARNING,
+              user_id=row["id"], username=row["username"], role=row["role"],
+              session_id=row["session_id"], reason="session_expired")
+        raise Unauthorized("令牌已失效，请重新登录", code="token_revoked")
+
     if int(payload.get("tv", -1)) != row["token_version"]:
-        # 登出 / 改密 / 改角色 / 重置口令都会自增 token_version
+        # 重置口令 / 停用 / 改角色 / 删除用户 / logout-all 之外的全局撤销仍走 tv
         audit("auth.token", stage="audit.auth", ok=False,
               level=logging.WARNING, user_id=row["id"],
               username=row["username"], role=row["role"],
               reason="token_revoked")
         raise Unauthorized("令牌已失效，请重新登录", code="token_revoked")
 
+    # 停用兜底（与 /auth/refresh 对齐）：不能只依赖「停用会自增 tv」——
+    # 直接改库停用（没 bump tv）时，会话仍有效，这里必须拦。
+    if not row["is_active"]:
+        audit("auth.token", stage="audit.auth", ok=False,
+              level=logging.WARNING, user_id=row["id"],
+              username=row["username"], role=row["role"],
+              reason="account_disabled")
+        raise Unauthorized("账号已停用，请联系管理员", code="account_disabled")
+
     return UserContext(
         id=row["id"],
         username=row["username"],
         role=row["role"],
         token_version=row["token_version"],
+        session_id=row["session_id"],
     )
 
 

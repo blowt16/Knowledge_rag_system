@@ -1,6 +1,14 @@
 /** 认证状态（zustand）。 */
 import { create } from 'zustand'
-import { login as apiLogin, logout as apiLogout, me, setUnauthorizedHandler, loadTokens } from '../api/client'
+import {
+  login as apiLogin,
+  logout as apiLogout,
+  logoutAll as apiLogoutAll,
+  me,
+  setUnauthorizedHandler,
+  loadTokens,
+  type UnauthorizedReason,
+} from '../api/client'
 import type { UserInfo } from '../api/types'
 
 interface AuthState {
@@ -17,10 +25,17 @@ interface AuthState {
    */
   bootstrapped: boolean
   error: string | null
+  /**
+   * 最近一次**被动**失效的原因（会话被撤销 / 口令被重置 / 刷新令牌过期…）。
+   * 由 `onUnauthorized` 写入，登录页据此展示提示条；主动 `logout()` 清空、不写。
+   */
+  unauthorizedReason: UnauthorizedReason | null
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  logoutAll: () => Promise<void>
   bootstrap: () => Promise<void>
   clearError: () => void
+  clearUnauthorizedReason: () => void
 }
 
 /**
@@ -36,26 +51,47 @@ export const useAuth = create<AuthState>((set) => ({
   loading: false,
   bootstrapped: false,
   error: null,
+  unauthorizedReason: null,
 
   async login(username, password) {
     set({ loading: true, error: null })
     try {
       const pair = await apiLogin(username, password)
-      set({ user: pair.user, loading: false })
+      set({ user: pair.user, loading: false, unauthorizedReason: null })
     } catch (e) {
       set({ loading: false, error: (e as Error).message })
     }
   },
 
   async logout() {
-    await apiLogout()
-    set({ user: null })
+    // 主动登出：只退出**当前会话**（其他设备不受影响），且不写失效原因提示条。
+    // 即使后端报错（例如会话已被撤销）也照常清本地状态回登录页。
+    try {
+      await apiLogout()
+    } catch {
+      /* 已失效等情况：本地照常清掉 */
+    } finally {
+      set({ user: null, unauthorizedReason: null })
+    }
+  },
+
+  async logoutAll() {
+    // 退出所有设备：撤销该账号全部会话
+    try {
+      await apiLogoutAll()
+    } catch {
+      /* 同上 */
+    } finally {
+      set({ user: null, unauthorizedReason: null })
+    }
   },
 
   /** 刷新页面后恢复登录态；access_token 可能已过期，client 会自动续期一次。 */
   async bootstrap() {
     loadTokens()
-    setUnauthorizedHandler(() => set({ user: null }))
+    // 被动失效时记录原因（登录页展示提示条），并清空用户 → 路由守卫跳登录页
+    setUnauthorizedHandler((reason) =>
+      set({ user: null, unauthorizedReason: reason ?? null }))
     try {
       // ⚠️ **必须带超时**（评审 M4-K5）：`/api/auth/me` 若既不返回也不断开
       //    （代理接了连接不回包、连接半死），`bootstrapped` 会永远为 false ——
@@ -70,4 +106,5 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   clearError: () => set({ error: null }),
+  clearUnauthorizedReason: () => set({ unauthorizedReason: null }),
 }))

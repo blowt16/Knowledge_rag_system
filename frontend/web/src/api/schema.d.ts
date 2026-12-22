@@ -69,12 +69,36 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description 登出 —— token_version += 1，该用户所有设备的所有令牌立即失效。
+         * @description 登出 —— 只撤销**当前会话**（sid），同账号其他设备不受影响。
          *
-         *     粒度是「用户级」，这对校园问答场景可接受（学生一般单设备），
-         *     且比「登出后令牌还能用」安全得多。
+         *     撤销粒度是「会话级」（2026-12-22 修订）：以前是 token_version += 1 让该用户
+         *     所有设备一起掉线，多人同账号登录时一端退出就全踢。现在只把当前 sid 标 revoked，
+         *     立即生效（每个请求都校验会话行）。全局强制下线走 `/logout-all` 或管理端操作。
          */
         post: operations["logout_api_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout All
+         * @description 退出所有设备 —— 撤销该用户全部有效会话（不动 token_version）。
+         *
+         *     与 `/logout` 的区别：`/logout` 只撤当前 sid；本接口把该用户所有未撤销会话
+         *     标 revoked，其他端下一次请求即 401 `token_revoked`。
+         */
+        post: operations["logout_all_api_auth_logout_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2159,6 +2183,26 @@ export interface operations {
         };
     };
     logout_api_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+        };
+    };
+    logout_all_api_auth_logout_all_post: {
         parameters: {
             query?: never;
             header?: never;
