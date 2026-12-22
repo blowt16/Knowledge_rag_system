@@ -10,9 +10,8 @@
  */
 import { useEffect } from 'react'
 
-import { Button } from '@/components/ui/button'
 import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import type { EvalReport, EvalReportCase, EvalRunDetail } from '@/api/eval'
 
@@ -110,11 +109,12 @@ export function ReportDialog({ detail, onClose }: {
       {/* ⚠️ 默认焦点会落到最下面的「关闭」按钮，把弹窗滚到底。
           这里显式把初始焦点放到顶部标题，打开报告时始终从顶部开始看。 */}
       <DialogContent
-        className="max-h-[88vh] w-[95vw] overflow-y-auto sm:max-w-6xl"
+        className="max-h-[92vh] w-[96vw] overflow-y-auto sm:max-w-7xl"
         initialFocus={() => document.getElementById('report-dialog-title')}
       >
-        <DialogHeader>
-          <DialogTitle id="report-dialog-title" tabIndex={-1} className="outline-none">
+        <DialogHeader className="pt-8">
+          <DialogTitle id="report-dialog-title" tabIndex={-1}
+                       className="text-[25px] leading-snug font-semibold outline-none">
             评测报告
           </DialogTitle>
         </DialogHeader>
@@ -177,7 +177,7 @@ export function ReportDialog({ detail, onClose }: {
             const meta = CARD[c.key] ?? { label: c.key, en: c.key, badge: '', hint: '' }
             const missing = c.score === null || c.score === undefined
             return (
-              <div key={c.key} className="rounded-lg bg-muted/60 p-4">
+              <div key={c.key} className="rounded-lg bg-gray-100 p-4 dark:bg-gray-800">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-semibold">{meta.label}</p>
@@ -234,39 +234,41 @@ export function ReportDialog({ detail, onClose }: {
 
         {/* 逐题明细 */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-secondary/50 text-left text-foreground [&_th]:text-[15px] [&_th]:font-semibold">
+          <table className="w-full min-w-[1080px] text-sm">
+            <thead className="bg-secondary/50 text-left text-foreground [&_th]:py-3 [&_th]:whitespace-nowrap [&_th]:text-[15px] [&_th]:font-semibold">
               <tr>
-                <th className="py-2 pr-3">问题</th>
-                <th className="py-2 pr-3">标准答案</th>
-                <th className="py-2 pr-3">生成的答案</th>
-                <th className="whitespace-nowrap py-2 pr-3">轮数</th>
+                <th className="px-3 pl-4">问题</th>
+                <th className="px-3">标准答案</th>
+                <th className="px-3">生成的答案</th>
+                <th className="px-5">轮数</th>
                 {/* ⚠️ 这六列的表头必须 `whitespace-nowrap`：表格是 `w-full`，
                     三个文字列吃掉大部分宽度之后，指标列只剩 40 多像素 ——
                     「忠实度」会被拆成**一列一个字**竖着排。让表头撑开列宽，
                     值本身只有几位数，撑开也不会浪费。 */}
                 {COLUMNS.map(c => (
-                  <th key={String(c.key)} className="whitespace-nowrap py-2 pr-3">{c.label}</th>
+                  <th key={String(c.key)} className="px-5">{c.label}</th>
                 ))}
-                <th className="whitespace-nowrap py-2">失败原因</th>
+                <th className="px-5">失败原因</th>
               </tr>
             </thead>
             <tbody>
               {(detail.cases ?? []).map((row, i) => (
                 <tr key={row.case_id ?? `row-${i}`}
                     className="border-t border-border align-top even:bg-secondary/30">
-                  <td className="max-w-sm py-2 pr-3">{row.question ?? '—'}</td>
-                  <td className="max-w-xs py-2 pr-3 text-muted-foreground">
+                  <td className="min-w-56 max-w-sm py-3 pr-3 pl-4">{row.question ?? '—'}</td>
+                  <td className="min-w-28 max-w-48 py-3 pr-3 pl-3 text-muted-foreground">
                     {row.ground_truth || '—'}
                   </td>
-                  <td className="max-w-md py-2 pr-3 whitespace-pre-wrap">{row.answer || '—'}</td>
-                  <td className="py-2 pr-3">{row.turns?.length || '—'}</td>
+                  <td className="min-w-64 max-w-md py-3 pr-3 pl-3 whitespace-pre-wrap">{row.answer || '—'}</td>
+                  <td className="whitespace-nowrap px-5 py-3">{row.turns?.length || '—'}</td>
                   {COLUMNS.map(c => (
-                    <td key={String(c.key)} className="py-2 pr-3">{fmt(row[c.key])}</td>
+                    <td key={String(c.key)} className="whitespace-nowrap px-5 py-3 tabular-nums">
+                      {fmt(row[c.key])}
+                    </td>
                   ))}
                   {/* 这一列大多数时候是空的，**这是对的**：只有真跑挂了才填，
                       拒答不算失败（决策 20）——「系统正确地说了不知道」是正常结果 */}
-                  <td className="max-w-xs py-2 text-destructive">{row.error || ''}</td>
+                  <td className="min-w-32 max-w-xs px-5 py-3 text-destructive">{row.error || ''}</td>
                 </tr>
               ))}
             </tbody>
@@ -275,10 +277,6 @@ export function ReportDialog({ detail, onClose }: {
             <p className="py-4 text-center text-sm text-muted-foreground">这一轮没有逐题结果</p>
           )}
         </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>关闭</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

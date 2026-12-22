@@ -474,9 +474,11 @@ function EditDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>编辑「{doc.title}」</DialogTitle>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader className="pt-8">
+          <DialogTitle className="text-[15px] leading-snug font-semibold break-words">
+            编辑「{doc.title}」
+          </DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1">
@@ -566,8 +568,10 @@ function ChunksDialog({ doc, onClose }: { doc: DocumentItem; onClose: () => void
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>分块预览 · {doc.title}</DialogTitle>
+        <DialogHeader className="pt-8">
+          <DialogTitle className="text-[15px] leading-snug font-semibold break-words">
+            分块预览 · {doc.title}
+          </DialogTitle>
         </DialogHeader>
         {err && <p className="text-sm text-destructive">{err}</p>}
         <div className="space-y-3">

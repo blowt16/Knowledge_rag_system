@@ -166,8 +166,10 @@ export default function EvalSetsPage() {
         <div className="border-b border-border px-4 pb-4">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <Button variant="outline" disabled={busy || !current}
+                    className="border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-900/40 dark:hover:text-blue-200"
                     onClick={() => setCaseDialog({ mode: 'create' })}>手工录入</Button>
             <Button variant="outline" disabled={busy || !current}
+                    className="border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/40 dark:hover:text-emerald-200"
                     onClick={() => setGenOpen(true)}>从文档自动生成</Button>
             {/* 「从点踩沉淀」按决策 3 **不做** */}
             <span className="mx-2 h-5 w-px bg-border" />
@@ -181,7 +183,7 @@ export default function EvalSetsPage() {
             <Input className="w-56" placeholder="按问题搜索" value={search}
                    onChange={e => setSearch(e.target.value)}
                    onKeyDown={e => { if (e.key === 'Enter') { setQuery(search); setPage(1) } }} />
-            <Button variant="outline"
+            <Button variant="outline" className="border-gray-300 bg-gray-100 hover:bg-gray-200 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
                     onClick={() => { setQuery(search); setPage(1) }}>查询</Button>
           </div>
           {msg && <p className="mt-3 text-sm text-muted-foreground">{msg}</p>}
@@ -513,7 +515,11 @@ function CaseDialog({ state, setId, onClose, onDone }: {
   return (
     <Dialog open onOpenChange={v => { if (!v) onClose() }}>
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle>{editing ? '编辑用例' : '评测用例'}</DialogTitle></DialogHeader>
+        <DialogHeader className="pt-8">
+          <DialogTitle className="text-[20px] leading-snug font-semibold">
+            {editing ? '编辑用例' : '评测用例'}
+          </DialogTitle>
+        </DialogHeader>
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">类型</span>
@@ -571,7 +577,7 @@ function CaseDialog({ state, setId, onClose, onDone }: {
             </div>
           ) : (
             <>
-              <div className="space-y-1">
+              <div className="space-y-1 pb-4">
                 <Label htmlFor="case-q">问题</Label>
                 <Textarea id="case-q" rows={2} value={question}
                           onChange={e => setQuestion(e.target.value)} />
@@ -595,7 +601,7 @@ function CaseDialog({ state, setId, onClose, onDone }: {
           </div>
           {err && <p className="text-sm text-destructive">{err}</p>}
         </div>
-        <DialogFooter>
+        <DialogFooter className="border-t-0 bg-transparent">
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button disabled={busy || loading} onClick={submit}>
             {busy ? '保存中…' : '保存'}
@@ -884,7 +890,9 @@ function SourceDialog({ payload, onClose }: {
   return (
     <Dialog open onOpenChange={v => { if (!v) onClose() }}>
       <DialogContent className="sm:max-w-3xl">
-        <DialogHeader><DialogTitle>核对标准答案</DialogTitle></DialogHeader>
+        <DialogHeader className="pt-8">
+          <DialogTitle className="text-[20px] leading-snug font-semibold">核对标准答案</DialogTitle>
+        </DialogHeader>
         <div className="space-y-4 text-sm">
           {/* 三个小标题加粗 —— 负责人明确要求（§6.5） */}
           <div>
@@ -930,7 +938,7 @@ function SourceDialog({ payload, onClose }: {
             <p className="mt-1 text-xs text-muted-foreground">
               模型就是照着这段出的题，对不上说明这条标准答案不能用
             </p>
-            <div className="mt-2 rounded-md border border-border bg-muted/40 p-3">
+            <div className="mt-2 rounded-md bg-gray-100 p-3 dark:bg-gray-800">
               {/* ⚠️ 只显示**片段序号**，不铺整串 chunk id。
                   Chroma 的 id 是 `<文档 id>:<片段序号>`（34 个字符），原样打在
                   定位行上会把真正有用的「第几段 / 第几页」挤到中间，整行全是噪声。
@@ -963,9 +971,6 @@ function SourceDialog({ payload, onClose }: {
             </div>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>关闭</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
