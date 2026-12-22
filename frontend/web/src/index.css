@@ -211,6 +211,8 @@ input, textarea { font: inherit; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sidebar-foot .icon-btn { margin-left: auto; }
+/* 退出 / 管理后台等链接：长用户名把空间挤满时不许被压缩折行（"退/出"竖排） */
+.sidebar-foot .link { flex: none; white-space: nowrap; }
 
 /* ---- 对话区 ---- */
 .chat-area { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }

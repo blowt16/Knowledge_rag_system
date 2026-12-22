@@ -101,6 +101,8 @@ export default function ChatPage() {
   //: 而且「删了什么、能不能撤销」这类话原生框里根本写不下。这里还要显示会话标题。
   const [pendingDelete, setPendingDelete] = useState<ConversationItem | null>(null)
   const [deleting, setDeleting] = useState(false)
+  // 退出登录确认框（与删除会话同用 AlertDialog，不用原生 confirm）
+  const [confirmLogout, setConfirmLogout] = useState(false)
   // 当前会话的提问大纲（右侧悬浮面板）
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [activeQuery, setActiveQuery] = useState<number | null>(null)
@@ -492,7 +494,7 @@ export default function ChatPage() {
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
           {user?.role === 'admin' && <Link className="link small" to="/admin">管理后台</Link>}
-          <button className="link small" onClick={() => void logout()}>退出</button>
+          <button className="link small" onClick={() => setConfirmLogout(true)}>退出</button>
         </div>
       </aside>
 
@@ -718,6 +720,29 @@ export default function ChatPage() {
               }}
             >
               {deleting ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 退出登录确认框 —— 防止误点（共用账号演示时容易顺手点到） */}
+      <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>退出登录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              退出后需要重新输入账号和口令才能继续使用。同账号在其他设备上的登录不受影响。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmLogout(false)
+                void logout()
+              }}
+            >
+              确认退出
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

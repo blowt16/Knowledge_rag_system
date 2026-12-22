@@ -11,6 +11,10 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Moon, Sun } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { useAuth } from '@/stores/auth'
 import { useTheme } from '@/stores/theme'
 
@@ -44,6 +48,8 @@ export default function AdminLayout() {
   const location = useLocation()
   // 默认展开；折叠状态只活在这一次会话里（刷新回到展开 —— 折叠是临时收纳，不是配置）
   const [evalOpen, setEvalOpen] = useState(true)
+  // 退出登录确认框（与文档管理/会话删除同用 AlertDialog，不用原生 confirm）
+  const [confirmLogout, setConfirmLogout] = useState(false)
   // 父项在任一子页时都算「当前所在」，否则点进子页后侧栏像什么都没选中
   const inEval = location.pathname.startsWith('/admin/eval')
 
@@ -114,7 +120,7 @@ export default function AdminLayout() {
                 再送回 /admin（它看到你是管理员），点上去像没反应。
                 登出后落在 /login?next=/admin —— 再登录还回得来。 */}
             <Button variant="ghost" size="sm" className="flex-1"
-                    onClick={() => void logout()}>
+                    onClick={() => setConfirmLogout(true)}>
               退出登录
             </Button>
           </div>
@@ -124,6 +130,28 @@ export default function AdminLayout() {
       <main className="min-w-0 flex-1 overflow-y-auto p-6">
         <Outlet />
       </main>
+
+      <AlertDialog open={confirmLogout} onOpenChange={setConfirmLogout}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>退出登录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              退出后需要重新输入账号和口令才能继续使用。同账号在其他设备上的登录不受影响。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmLogout(false)
+                void logout()
+              }}
+            >
+              确认退出
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
