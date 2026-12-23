@@ -15,8 +15,10 @@ from app.graph.nodes.citation_support import (
 from app.graph.state import Chunk
 
 
-def _chunk(cid: str, text: str, *, name: str = "文档") -> Chunk:
-    return Chunk(chunk_id=cid, text=text, document_id=cid, document_name=name)
+def _chunk(cid: str, text: str, *, name: str = "文档",
+           document_id: str | None = None, chunk_index: int = 0) -> Chunk:
+    return Chunk(chunk_id=cid, text=text, document_id=document_id or cid,
+                 document_name=name, chunk_index=chunk_index)
 
 
 ACCIDENT = "专科起点本科的毕（结）业证书中注明“专科起点本科学习”[1][2]。"
@@ -124,6 +126,52 @@ def test_partial_support_flags_only_the_bad_marker():
     got, markers, supported = check_citation_support(answer, [
         _chunk("c1", "转专业需要提交申请表。"),
         _chunk("c2", DOC02),
+    ])
+    assert got == []
+    assert supported == 1
+    assert [m.marker for m in markers] == [2]
+
+
+def test_sentence_split_across_adjacent_chunks_does_not_flag_tail_marker():
+    """句子跨相邻片段（前段「…发挥其」/ 后段「专长的；」）：[2] 是续接，不应标角标。"""
+    answer = "- 对其它专业确有兴趣和专长，转入新专业更能发挥其专长 [1][2]。"
+    got, markers, supported = check_citation_support(answer, [
+        _chunk("d:0", "（一）对其它专业确有兴趣和专长，转入新专业更能发挥其",
+               document_id="d", chunk_index=0),
+        _chunk("d:1", "专长的；（二）第十四条 针对下列情况……",
+               document_id="d", chunk_index=1),
+    ])
+    assert got == []
+    assert markers == []
+    assert supported == 1
+
+
+def test_overview_article_spanning_adjacent_chunks_does_not_flag_marker():
+    """概述句引用的第十三条跨两个相邻片段，[2] 载有后半条；句子已由 [1] 支撑。"""
+    answer = ("申请转专业需先满足基本要求，并符合第十三条所列情形之一，"
+              "同时不属于第十二条规定的禁止情形 [1][2]。")
+    got, markers, supported = check_citation_support(answer, [
+        _chunk("d:0",
+               "第十一条 申请转专业的学生应遵守宪法、法律、法规。"
+               "第十二条 有下列情形之一的学生，不予申请转专业。"
+               "第十三条 具备转专业基本要求，符合下列情况之一的学生，可以申请转专业：",
+               document_id="d", chunk_index=0),
+        _chunk("d:1",
+               "（一）对其它专业确有兴趣和专长，转入新专业更能发挥其专长。"
+               "第十四条 针对下列情况，转专业有相应的规定。",
+               document_id="d", chunk_index=1),
+    ])
+    assert got == []
+    assert markers == []
+    assert supported == 1
+
+
+def test_non_adjacent_chunk_in_same_document_is_still_flagged():
+    """同文档但不相邻的片段不能借「续接」豁免：未支撑就该标角标。"""
+    answer = "转专业需要提交申请表[1][2]。"
+    got, markers, supported = check_citation_support(answer, [
+        _chunk("d:0", "转专业需要提交申请表。", document_id="d", chunk_index=0),
+        _chunk("d:5", DOC02, document_id="d", chunk_index=5),
     ])
     assert got == []
     assert supported == 1

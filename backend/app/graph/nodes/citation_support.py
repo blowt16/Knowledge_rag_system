@@ -152,6 +152,9 @@ def check_citation_support(
 
     - 每条被引片段**单独判定**；失败的编号即使句子整体 supported 也进
       `unsupported_markers`（前端角标提示）。
+    - 例外：同文档**相邻**片段（chunk_index 相差 1）若与已支撑的编号相邻，
+      视为句子跨片段边界的「续接」（前段「…发挥其」/ 后段「专长的；」），
+      不标角标 —— 后半片段单独看召回天然偏低，不是错引。
     - 数字按**该分句全部被引片段的并集**校验，单段不必包含全部数字；
       版本年号（「2025 年修订」）不参与数字比对。
     - 句子级 `unsupported_citations` 只在**所有**被引片段都不支持时生成。
@@ -184,24 +187,33 @@ def check_citation_support(
             for n in _number_tokens(evidence[marker - 1].text or "")
         }
 
-        failures: list[UnsupportedMarker] = []
+        results: list[tuple[int, Chunk, bool, float, Reason]] = []
         best_score = 0.0
         best_reason: Reason = "no_overlap"
-        any_supported = False
         for marker in legal:
             chunk = evidence[marker - 1]
             ok, score, reason = _supports(sentence, chunk.text or "", cited_numbers)
-            if ok:
-                any_supported = True
-            else:
-                failures.append(UnsupportedMarker(
-                    marker=marker, chunk_id=chunk.chunk_id,
-                    reason=reason, score=score))
+            results.append((marker, chunk, ok, score, reason))
             if score > best_score:
                 best_score, best_reason = score, reason
+
+        supported_chunks = [chunk for _, chunk, ok, _, _ in results if ok]
+        failures: list[UnsupportedMarker] = []
+        for marker, chunk, ok, score, reason in results:
+            if ok:
+                continue
+            is_continuation = bool(chunk.document_id) and any(
+                sc.document_id == chunk.document_id
+                and abs(sc.chunk_index - chunk.chunk_index) == 1
+                for sc in supported_chunks)
+            if is_continuation:
+                continue
+            failures.append(UnsupportedMarker(
+                marker=marker, chunk_id=chunk.chunk_id,
+                reason=reason, score=score))
         markers.extend(failures)
 
-        if any_supported:
+        if supported_chunks:
             supported_claims += 1
             continue
 
