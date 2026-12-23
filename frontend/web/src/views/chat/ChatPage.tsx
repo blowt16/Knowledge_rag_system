@@ -528,13 +528,15 @@ export default function ChatPage() {
 
             {turns.map((turn, index) => (
               <div className="turn" key={turn.id} id={`turn-${index}`}>
-                {/* 问句：气泡贴右（参考样式不挂头像，文字能顶到右侧） */}
+                {/* 问句：气泡贴右，头像在右 */}
                 <div className="msg user">
                   <div className="bubble user">{turn.question}</div>
+                  <UserAvatar name={user?.username} size={30} />
                 </div>
 
-                {/* 答句：正文贴左 */}
+                {/* 答句：正文贴左，头像在左 */}
                 <div className="msg assistant">
+                  <AssistantAvatar size={30} />
                   <div className="bubble assistant">
                     {turn.draft.resolvedQuery
                       && turn.draft.resolvedQuery !== turn.question && (

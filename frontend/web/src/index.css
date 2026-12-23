@@ -281,8 +281,8 @@ input, textarea { font: inherit; }
 
 /* 轮次间距与排版照参考样式放大：段间、轮间都要留白，答案才不挤成一坨 */
 .turn { margin-bottom: 38px; scroll-margin-top: 16px; }
-/* 消息行不再挂头像（参考样式：用户气泡贴右、答案贴左），文字因此能真正顶到两侧 */
-.msg { display: flex; align-items: flex-start; }
+/* 消息行挂头像（问句头像在右、答句头像在左）：气泡与头像间距 10px */
+.msg { display: flex; gap: 10px; align-items: flex-start; }
 .msg.user { justify-content: flex-end; margin-bottom: 20px; }
 .msg.assistant { margin-bottom: 4px; }
 .msg .bubble { min-width: 0; }
