@@ -212,7 +212,7 @@ def _marker_detail(answer: str, marker: int, chunk: str, regex: re.Pattern[str],
         markers_in_clause = [int(m) for m in cs._MARKER_RE.findall(clause)]
         cited_numbers = {
             n for mk in markers_in_clause
-            for n in cs._NUMBER_RE.findall(cs.normalize(chunks_by_marker.get(mk, "")))
+            for n in cs._number_tokens(chunks_by_marker.get(mk, ""))
         }
         ok, score, reason = cs._supports(clause, chunk, cited_numbers)
         details.append({

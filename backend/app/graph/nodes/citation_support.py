@@ -33,9 +33,24 @@ _SENTENCE_RE = re.compile(r"[^。！？\n；;]*[。！？\n；;]?")
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 _ALPHA_RE = re.compile(r"[A-Za-z]+")
 _CJK_RUN_RE = re.compile(r"[一-鿿]+")
-# 版本年号（「2025 年修订」）是文档元数据，不是事实数字 —— 后面的页码片段
-# 不会重复标题，拿它跟单个片段比对必然误报。
-_VERSION_YEAR_RE = re.compile(r"((?:19|20)\d{2})年(?:修订|版)")
+# 列表 / 引用前缀（「1. 」「1、」「- 」）不是句子内容：序号会被 `_NUMBER_RE`
+# 当成事实数字，和正文片段比必然判 number_mismatch（实测「1. 学生应当…[1]」）。
+_LIST_PREFIX_RE = re.compile(
+    r"^(?:\s*>\s*)*(?:\d+\.(?!\d)\s*|\d+[、)]\s*|[-*+]\s+"
+    r"|[（(]\d+[）)]\s*)")
+
+# ---- 文档元数据里的数字（不是需要用原文片段佐证的事实数字）---------------
+# 2026-12-23 实测 176 条 qa_logs：句子级 number_mismatch 20 条，失败数字绝大
+# 多数是文号（桂电学2019-24号 → 201924）、印发日期、版本字样或文件名 —— 被引
+# 片段是正文条款，不会重复文档名/文号，拿它比必然误报。
+_DOC_TITLE_RE = re.compile(r"《[^》]*》")
+_DOC_NUMBER_RE = re.compile(
+    r"[\u4e00-\u9fff]{1,10}\s*[〔\[(（]?\s*(?:19|20)\d{2}\s*[〕\])）]?\s*[-—–]?\s*\d+\s*号")
+_ISSUE_DATE_RE = re.compile(
+    r"(?:19|20)\d{2}\s*年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?\s*(?:印发|发布)")
+_VERSION_YEAR_RE = re.compile(
+    r"(?:19|20)\d{2}\s*年?\s*(?:修订版|修订|修正版|修正|版)")
+_FILENAME_NUM_RE = re.compile(r"(?<=_)\d+|\d+(?=_)")
 
 Reason = Literal["no_overlap", "number_mismatch", "weak_overlap"]
 
@@ -71,18 +86,42 @@ def _has_long_common(sentence: str, chunk: str) -> bool:
     return bool(_cjk_ngrams(sentence) & _cjk_ngrams(chunk))
 
 
+def _number_tokens(text: str) -> list[str]:
+    """抽出数字 token（NFKC，去千分位逗号），**保留标点/空白分隔**。
+
+    ⚠️ 不能用 `normalize()` 后再抽：它连标点一起删掉，把「（2-4）」粘成 `24`、
+    「桂电学〔2019〕24号」粘成 `201924`，而片段里是分开的数字 —— 必然误报。
+    """
+    raw = unicodedata.normalize("NFKC", text or "")
+    raw = re.sub(r"(?<=\d),(?=\d)", "", raw)
+    return _NUMBER_RE.findall(raw)
+
+
+def _strip_list_prefix(text: str) -> str:
+    while True:
+        stripped = _LIST_PREFIX_RE.sub("", text, count=1).strip()
+        if stripped == text:
+            return text
+        text = stripped
+
+
 def _gate_numbers(text: str) -> list[str]:
-    """参与数字校验的数字；版本年号不算。"""
-    normalized = normalize(_MARKER_RE.sub("", text))
-    metadata = set(_VERSION_YEAR_RE.findall(normalized))
-    return [n for n in _NUMBER_RE.findall(normalized) if n not in metadata]
+    """参与数字校验的数字；文档名/文号/印发日期/版本年/文件名等元数据不算。"""
+    raw = _MARKER_RE.sub("", unicodedata.normalize("NFKC", text or ""))
+    metadata: set[str] = set()
+    for pattern in (_DOC_TITLE_RE, _DOC_NUMBER_RE, _ISSUE_DATE_RE,
+                    _VERSION_YEAR_RE, _FILENAME_NUM_RE):
+        for match in pattern.finditer(raw):
+            metadata.update(_number_tokens(match.group(0)))
+    return [n for n in _number_tokens(_strip_list_prefix(raw))
+            if n not in metadata]
 
 
 def _supports(sentence: str, chunk_text: str,
               cited_numbers: set[str]) -> tuple[bool, float, Reason]:
     # ⚠️ 必须剥掉 [n] 再取数字/单元：归一化会去掉方括号，让 [1][2] 粘成数字 “12”，
     #    于是每一句带两个引用的结论都会被判成「数字不在原文」。
-    plain = _MARKER_RE.sub("", sentence)
+    plain = _strip_list_prefix(_MARKER_RE.sub("", sentence))
     sentence_units = content_units(plain)
     if not sentence_units:
         return False, 0.0, "no_overlap"
@@ -134,14 +173,15 @@ def check_citation_support(
             int(m) for m in _MARKER_RE.findall(sentence) if 1 <= int(m) <= upper))
         if not legal:
             continue
-        if len(content_units(_MARKER_RE.sub("", sentence))) < SUPPORT_MIN_UNITS:
+        if len(content_units(
+                _strip_list_prefix(_MARKER_RE.sub("", sentence)))) < SUPPORT_MIN_UNITS:
             continue
 
         # 该分句全部被引片段的数字并集 —— 数字只要求出现在其中任一段
         cited_numbers = {
             n
             for marker in legal
-            for n in _NUMBER_RE.findall(normalize(evidence[marker - 1].text or ""))
+            for n in _number_tokens(evidence[marker - 1].text or "")
         }
 
         failures: list[UnsupportedMarker] = []

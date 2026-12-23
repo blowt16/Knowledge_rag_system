@@ -333,6 +333,18 @@ _EVIDENCE_ABSENCE = re.compile(
 )
 _SELF_META = re.compile(r"^我(们)?(已)?(查阅|参考|阅读|检索|浏览|看了|查了)")
 
+# 对「本轮证据范围」的元陈述（「本轮证据只涉及…未涉及…」「本轮证据无法确定」）
+# 与句中给用户的建议（「…建议查阅学生手册」）—— 按定义 ② 不是结论句。
+# 2026-12-23 实测（176 条 qa_logs）：分节输出后总述/概述常以这类句子开头，
+# 字面与被引片段重合度低，被误标成「所引资料未包含该结论的关键内容」。
+_EVIDENCE_SCOPE = re.compile(
+    r"(?:本轮|以上|上述|现有|当前|本次)(?:证据|资料|检索结果)"
+    r"[^。！？]{0,30}?"
+    r"(?:只涉及|仅涉及|未涉及|未给出|未说明|无法确定|不能确定|无法回答"
+    r"|均为|而非|仅能找到|只找到)"
+)
+_ADVICE = re.compile(r"(?:建议|请)(?:查阅|咨询|向|联系|参考|查看|查询|以)")
+
 # ---- Markdown 结构行（2026-12-23：答案按「分节 / 段落 / 要点」输出后新增）----
 # ⚠️ 校验器按 `[。！？\n]` 逐行切句，Markdown 的标题、表格分隔行、代码围栏
 #    也会被切成「句子」。它们不是结论句 —— 不排除的话，`### 一、申请条件`
@@ -405,6 +417,8 @@ def is_conclusion_sentence(sentence: str) -> bool:
         return False
     # 元陈述：对「资料里有没有」的声明，不是对事实的断言（§3.5.3 节点 9）
     if _EVIDENCE_ABSENCE.search(text) or _SELF_META.match(text):
+        return False
+    if _EVIDENCE_SCOPE.search(text) or _ADVICE.search(text):
         return False
     if any(text.startswith(t) for t in _TRANSITION) and len(text) < 12:
         return False

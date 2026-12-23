@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.graph.nodes.citation_support import (
     check_citation_support, content_units, normalize,
 )
@@ -150,3 +152,60 @@ def test_units_and_normalization():
     assert normalize("ＡＢＣ，１２3\n") == "ABC123"
     units = content_units("转专业申请2025年")
     assert "转专" in units and "2025" in units
+
+
+# ---- 2026-12-23：真实 qa_logs 里 number_mismatch 多来自文档元数据/数字粘连 ----
+# 20/28 条句子级标红的 reason 是 number_mismatch，失败数字绝大多数是文号
+# （桂电学2019-24号 → 201924）、印发日期、版本字样或文件名 —— 它们不是需要
+# 正文片段重复的事实数字。
+
+def test_document_number_is_metadata_not_a_factual_number():
+    """「桂电学2019-24号」是文档元数据，正文片段不会重复它 —— 不能判数字不符。"""
+    answer = "《本科生管理规定》（桂电学2019-24号）规定，学生应当遵守学校管理制度[1]。"
+    got, markers, supported = check_citation_support(
+        answer, [_chunk("c1", "第三十条 学生应当遵守学校管理制度。")])
+    assert got == [] and markers == [] and supported == 1
+
+
+def test_revision_year_without_nian_and_issue_date_are_metadata():
+    """「2026修订」「2025年12月22日印发」都是元数据，不该要求片段里有这些数字。"""
+    answer = ("《学生奖励管理办法》（2026修订，2025年12月22日印发）规定，"
+              "体测成绩达到70分可参评优秀学生奖学金[1]。")
+    chunk = "优秀学生奖学金评选条件：测评学年体测成绩达到70分及以上。"
+    got, markers, supported = check_citation_support(answer, [_chunk("c1", chunk)])
+    assert got == [] and markers == [] and supported == 1
+
+
+def test_filename_metadata_numbers_are_ignored():
+    """引用文件名里的编号/版本数字（12_…_2025修订_桂电2025-30号）不是事实数字。"""
+    answer = ("依据《12_第二课堂成绩单制度实施办法_2025修订_桂电2025-30号》，"
+              "院级活动参考学分为1分/次[1]。")
+    chunk = "院级示范团日活动展示者参考学分为1分/次。"
+    got, markers, supported = check_citation_support(answer, [_chunk("c1", chunk)])
+    assert got == [] and markers == [] and supported == 1
+
+
+def test_separated_numbers_compare_per_token():
+    """「（2-4）」归一化后不能粘成「24」再去和「第2至第4」比。"""
+    answer = "可申请认定“大学英语”（2-4）课程[1]。"
+    chunk = "可申请认定“大学英语”第2至第4学期课程。"
+    got, markers, supported = check_citation_support(answer, [_chunk("c1", chunk)])
+    assert got == [] and markers == [] and supported == 1
+
+
+@pytest.mark.parametrize("prefix", ["1. ", "1、", "2) ", "（1）", "(2) "])
+def test_numbered_list_prefix_is_not_a_factual_number(prefix):
+    """列表序号「1.」「1、」「（1）」不是句子里的数字，不能触发 number_mismatch。"""
+    answer = f"{prefix}学生应当遵守学校管理制度[1]。"
+    got, markers, supported = check_citation_support(
+        answer, [_chunk("c1", "第三十条 学生应当遵守学校管理制度。")])
+    assert got == [] and markers == [] and supported == 1
+
+
+def test_metadata_exemption_does_not_hide_real_number_error():
+    """放宽元数据数字后，正文里的真实数字对不上仍要判 number_mismatch。"""
+    answer = "《本科生管理规定》（桂电学2019-24号）规定，免修成绩按90分记录[1]。"
+    got, markers, _ = check_citation_support(
+        answer, [_chunk("c1", "第三十二条 免修成绩按85分记录。")])
+    assert got[0].reason == "number_mismatch"
+    assert markers[0].reason == "number_mismatch"

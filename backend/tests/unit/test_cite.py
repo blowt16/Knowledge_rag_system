@@ -165,6 +165,23 @@ def test_markdown_structure_lines_are_not_conclusion_sentences(sentence):
 
 
 @pytest.mark.parametrize("sentence", [
+    # 2026-12-23 真实回答里的「本轮证据范围」元陈述与句末给用户的建议
+    "本轮证据只涉及《学生奖励管理办法（2026修订）》中与评奖评优挂钩的体测成绩门槛，未涉及「及格线」本身。",
+    "本轮证据中出现的体测成绩要求均为评奖评优条件，而非及格标准。",
+    "具体学校或年级的体测及格要求，需以本校体育教学部门或学生手册的规定为准，本轮证据无法确定。",
+    "体测总分不及格的具体后果需以学校自身规定为准，建议查阅本校学生手册或咨询教务、体育教学部门。",
+])
+def test_evidence_scope_and_advice_sentences_are_not_conclusion_sentences(sentence):
+    """对检索范围的元陈述和句中给用户的建议不是结论句（宁可漏，不可错）。"""
+    assert is_conclusion_sentence(sentence) is False
+
+
+def test_non_meta_sentence_with_similar_words_still_counts():
+    """「建议」用在陈述句里、没有指向用户操作时，仍是结论句。"""
+    assert is_conclusion_sentence("学校建议学生积极参加体育锻炼和竞赛活动。") is True
+
+
+@pytest.mark.parametrize("sentence", [
     "- **入伍奖励金**：从广西区内应征入伍的应届毕业班学生，给予一次性奖励 5000 元[1]。",
     "1. 申请转专业的学生应当在规定时间内向学院提交书面申请[1]。",
     "| 入伍奖励金 | 5000 元 | 广西区内应征入伍 [1] |",
