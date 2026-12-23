@@ -514,7 +514,7 @@ export default function ChatPage() {
         </header>
 
         {/* ⚠️ 滚动容器与「限宽内容列」必须**分成两层**：
-            合在一起时 `max-width: 860px` 会把滚动条拉到 860px 的右边缘
+            合在一起时 `max-width: 1000px` 会把滚动条拉到 1000px 的右边缘
             （页面中间），而不是窗口最右侧。 */}
         <main className="chat-scroll" ref={mainRef} onScroll={onStreamScroll}>
           <div className="chat-col">
@@ -528,15 +528,13 @@ export default function ChatPage() {
 
             {turns.map((turn, index) => (
               <div className="turn" key={turn.id} id={`turn-${index}`}>
-                {/* 问句：头像在右 */}
+                {/* 问句：气泡贴右（参考样式不挂头像，文字能顶到右侧） */}
                 <div className="msg user">
                   <div className="bubble user">{turn.question}</div>
-                  <UserAvatar name={user?.username} size={30} />
                 </div>
 
-                {/* 答句：头像在左 */}
+                {/* 答句：正文贴左 */}
                 <div className="msg assistant">
-                  <AssistantAvatar size={30} />
                   <div className="bubble assistant">
                     {turn.draft.resolvedQuery
                       && turn.draft.resolvedQuery !== turn.question && (

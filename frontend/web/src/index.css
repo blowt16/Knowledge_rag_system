@@ -25,7 +25,7 @@
   --c-sidebar: #fbfbfc;      /* 侧栏底色，比内容区略深一档 */
   --c-hover: #f1f3f7;        /* 行 hover */
   --c-active: #e8efff;       /* 当前会话 */
-  --c-user-bubble: #eaf0ff;  /* 用户气泡 */
+  --c-user-bubble: #eef3fe;  /* 用户气泡（取参考样式色值） */
   --c-code-bg: #f6f8fa;      /* 行内代码 / 代码块 */
   --c-quote: #f9fafb;        /* 引用块、定位提示条 */
   --c-warn-bg: #fffbeb;      /* 灰标、兜底提示 */
@@ -269,18 +269,21 @@ input, textarea { font: inherit; }
 }
 
 /* ⚠️ 滚动容器与「限宽内容列」必须**分成两层**：
-   合在一起时 `max-width: 860px` 会把滚动条拉到 860px 的右边缘（页面中间），
-   而不是窗口最右侧 —— 这正是改造前的毛病。 */
+   合在一起时 `max-width: 1000px` 会把滚动条拉到 1000px 的右边缘（页面中间），
+   而不是窗口最右侧 —— 这正是改造前的毛病。
+   列宽照参考样式放宽（860 → 1000）：内容列约占对话区 80%，用户气泡更靠右、答案更靠左。 */
 .chat-scroll { flex: 1; overflow-y: auto; min-height: 0; }
-.chat-col { max-width: 860px; width: 100%; margin: 0 auto; padding: 22px 24px; }
+.chat-col { max-width: 1000px; width: 100%; margin: 0 auto; padding: 28px 40px; }
 
 .empty { text-align: center; padding: 14vh 0 0; }
 .empty-logo { display: flex; justify-content: center; margin-bottom: 14px; }
 .empty h2 { font-size: 21px; margin: 0 0 8px; font-weight: 600; }
 
-.turn { margin-bottom: 26px; scroll-margin-top: 16px; }
-.msg { display: flex; gap: 10px; align-items: flex-start; }
-.msg.user { justify-content: flex-end; margin-bottom: 12px; }
+/* 轮次间距与排版照参考样式放大：段间、轮间都要留白，答案才不挤成一坨 */
+.turn { margin-bottom: 38px; scroll-margin-top: 16px; }
+/* 消息行不再挂头像（参考样式：用户气泡贴右、答案贴左），文字因此能真正顶到两侧 */
+.msg { display: flex; align-items: flex-start; }
+.msg.user { justify-content: flex-end; margin-bottom: 20px; }
 .msg.assistant { margin-bottom: 4px; }
 .msg .bubble { min-width: 0; }
 
@@ -294,40 +297,47 @@ input, textarea { font: inherit; }
   border: 1px solid var(--line);
 }
 
-.bubble { padding: 11px 15px; border-radius: 12px; }
-.bubble.user { background: var(--c-user-bubble); max-width: 76%; width: fit-content; }
+.bubble { min-width: 0; }
+.bubble.user {
+  background: var(--c-user-bubble); max-width: 78%; width: fit-content;
+  padding: 10px 18px; border-radius: 20px;
+  font-size: 16px; line-height: 1.65; word-break: break-word; white-space: pre-wrap;
+}
 .bubble.assistant { flex: 1; }
 
-/* 答案走 Markdown 渲染 —— 不能再 pre-wrap（换行由块级元素表达，pre-wrap 会翻倍） */
-.answer { word-break: break-word; }
+/* 答案走 Markdown 渲染 —— 不能再 pre-wrap（换行由块级元素表达，pre-wrap 会翻倍）
+   字号 16.5px / 行高 1.85：与参考样式一致，长答案更好读 */
+.answer { word-break: break-word; font-size: 16.5px; line-height: 1.85; }
 .answer > :first-child { margin-top: 0; }
 .answer > :last-child { margin-bottom: 0; }
+/* 流式渲染把答案拆成多个 .answer 兄弟节点：块间留出与整段渲染一致的段距 */
+.answer + .answer { margin-top: .85em; }
 
 /* ---- Markdown 排版（§4.2.1）----------------------------------------------
    ⚠️ 以前这里只写了 p / ul / ol —— 表格、代码块、标题、引用块全落到浏览器默认样式，
       检索类答案里的表格和代码就是那个「没按 Markdown 输出」的样子。 */
-.answer p { margin: .55em 0; }
+.answer p { margin: .85em 0; }
 .answer h1, .answer h2, .answer h3, .answer h4 {
-  margin: 1.1em 0 .5em; line-height: 1.35; font-weight: 650;
+  margin: 1.25em 0 .55em; line-height: 1.4; font-weight: 650;
 }
-.answer h1 { font-size: 1.4em; }
-.answer h2 { font-size: 1.22em; }
-.answer h3 { font-size: 1.08em; }
-.answer h4 { font-size: 1em; }
+.answer h1 { font-size: 1.45em; }
+.answer h2 { font-size: 1.3em; }
+.answer h3 { font-size: 1.15em; }
+.answer h4 { font-size: 1.04em; }
 /* ⚠️ `list-style` 必须显式写回：Tailwind v4 的 preflight 是**全局重置**，
    把 `ul/ol` 的 `list-style-type` 置成了 `none`（数字/圆点全没了）。
    只写 padding 是不够的 —— 实测列表渲染出来一行行排着、前面什么都没有。 */
-.answer ul, .answer ol { padding-left: 1.5em; margin: .55em 0; }
+.answer ul, .answer ol { padding-left: 1.5em; margin: .8em 0; }
 .answer ul { list-style: disc; }
 .answer ol { list-style: decimal; }
-.answer li { margin: .22em 0; display: list-item; }
+.answer li { margin: .32em 0; display: list-item; }
 .answer li::marker { color: var(--app-muted); }
-.answer li > ul, .answer li > ol { margin: .22em 0; }
+.answer li > ul, .answer li > ol { margin: .32em 0; }
 .answer a { color: var(--brand); }
 
 /* 引用块：检索答案里的原文摘录 */
 .answer blockquote {
-  margin: .7em 0; padding: .5em .9em;
+  margin: .9em 0; padding: .6em 1em;
   border-left: 3px solid var(--line); background: var(--c-quote);
   border-radius: 0 6px 6px 0; color: var(--app-muted);
 }
@@ -338,32 +348,32 @@ input, textarea { font: inherit; }
   background: var(--c-code-bg); border: 1px solid var(--line);
   border-radius: 5px; padding: .1em .35em;
   font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
-  font-size: .89em;
+  font-size: .88em;
 }
 .answer pre {
-  margin: .7em 0; padding: 11px 13px; overflow-x: auto;
+  margin: .9em 0; padding: 12px 14px; overflow-x: auto;
   background: var(--c-code-bg); border: 1px solid var(--line); border-radius: 9px;
 }
-.answer pre code { background: none; border: 0; padding: 0; font-size: .87em; line-height: 1.6; }
+.answer pre code { background: none; border: 0; padding: 0; font-size: .86em; line-height: 1.65; }
 
 /* 表格：校园规章里的条款表是主要答案形态之一，必须能读 */
 .answer table {
-  border-collapse: collapse; margin: .75em 0; display: block;
-  max-width: 100%; overflow-x: auto; font-size: .94em;
+  border-collapse: collapse; margin: .95em 0; display: block;
+  max-width: 100%; overflow-x: auto; font-size: .92em;
 }
 .answer thead { background: var(--c-quote); }
 .answer th, .answer td {
-  border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top;
+  border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top;
 }
 .answer th { font-weight: 650; white-space: nowrap; }
-.answer hr { border: 0; border-top: 1px solid var(--line); margin: 1.1em 0; }
+.answer hr { border: 0; border-top: 1px solid var(--line); margin: 1.3em 0; }
 .answer img { max-width: 100%; border-radius: 6px; }
 
 /* 行内引用角标（§4.2.3 第一层入口） */
 .cite-badge {
   border: 0; background: var(--c-active); color: var(--brand);
   border-radius: 5px; padding: 0 5px; margin: 0 1px;
-  font-size: 12px; line-height: 1.5; vertical-align: 1px;
+  font-size: .74em; line-height: 1.45; vertical-align: 1.5px;
 }
 .cite-badge:hover { filter: brightness(.94); }
 .cite-badge.invalid { background: #fee4e2; color: var(--danger); text-decoration: line-through; }
@@ -393,7 +403,7 @@ input, textarea { font: inherit; }
 .dark .cite-badge.unsupported { box-shadow: 0 0 0 1px #fbbf24; }
 
 /* 检索中：三点跳动，比一行静态文字更像「在做事」 */
-.thinking { display: inline-flex; align-items: center; gap: 7px; color: var(--app-muted); font-size: 14px; }
+.thinking { display: inline-flex; align-items: center; gap: 7px; color: var(--app-muted); font-size: 15px; }
 .thinking .dot {
   width: 5px; height: 5px; border-radius: 50%; background: var(--app-muted);
   animation: blink 1.2s infinite ease-in-out;
@@ -402,8 +412,11 @@ input, textarea { font: inherit; }
 .thinking .dot:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
 
-.resolved { font-size: 13px; color: var(--app-muted); margin: 0 0 8px; }
-.refused { background: var(--c-warn-bg); border-left: 3px solid #f59e0b; padding: 9px 12px; border-radius: 6px; }
+.resolved { font-size: 13.5px; color: var(--app-muted); margin: 0 0 10px; }
+.refused {
+  background: var(--c-warn-bg); border-left: 3px solid #f59e0b;
+  padding: 10px 14px; border-radius: 6px; font-size: 16px; line-height: 1.8;
+}
 .facets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .facet {
   border: 1px solid var(--brand); color: var(--brand); background: var(--app-card);
@@ -420,7 +433,11 @@ input, textarea { font: inherit; }
 
 /* ---- 输入区：与消息列同宽居中 ---- */
 .chat-input { flex: none; border-top: 1px solid var(--line); background: var(--app-card); }
-.chat-input .chat-col { padding: 12px 24px 16px; }
+.chat-input .chat-col { padding: 12px 40px 18px; }
+@media (max-width: 760px) {
+  .chat-col { padding: 20px 18px; }
+  .chat-input .chat-col { padding: 10px 18px 14px; }
+}
 .input-row { display: flex; gap: 10px; align-items: flex-end; }
 .input-row textarea {
   flex: 1; resize: none; padding: 11px 14px;
