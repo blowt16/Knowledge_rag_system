@@ -140,6 +140,98 @@ def test_uncertain_sentences_never_enter_uncited_claims():
     assert report.uncited_claims == []
 
 
+# ---- Markdown 结构化输出（2026-12-23：答案按分节/段落/要点输出）-------------
+# 校验器按 `[。！？\n]` 逐行切句 —— 标题、表格分隔行、整行加粗小标题会被切成
+# 「句子」。它们不是结论句，不排除就会把标题标灰、把 `|---|---|` 报成未证实内容。
+
+@pytest.mark.parametrize("sentence", [
+    "### 一、申请条件",
+    "## 二、办理流程与时限",
+    "```python",
+    "|---|---|",
+    "| --- | --- | --- |",
+    "---",
+    "**1. 下载汉化包**",
+    "**一、经济补助**：",
+    "申请转专业需要满足以下条件：",
+    # 每节开头的提示句（真实模型输出，2026-12-23）：是下文的概括，不是独立结论
+    "申请转专业的学生须先满足以下基本条件。",
+    "有下列情形之一的学生，不予申请转专业。",
+    "具备转专业基本要求，符合下列情况之一的学生，可以申请转专业。",
+    "针对下列情况，转专业有相应的规定。",
+])
+def test_markdown_structure_lines_are_not_conclusion_sentences(sentence):
+    assert is_conclusion_sentence(sentence) is False
+
+
+@pytest.mark.parametrize("sentence", [
+    "- **入伍奖励金**：从广西区内应征入伍的应届毕业班学生，给予一次性奖励 5000 元[1]。",
+    "1. 申请转专业的学生应当在规定时间内向学院提交书面申请[1]。",
+    "| 入伍奖励金 | 5000 元 | 广西区内应征入伍 [1] |",
+    "**转专业需要提交书面申请[1]。**",
+    "> 退役后两年内允许入学或者复学[1]。",
+])
+def test_markdown_content_lines_still_count_as_conclusion_sentences(sentence):
+    """列表项、带引用的表格数据行、引用块里的结论仍要校验 —— 不能被版式放过。"""
+    assert is_conclusion_sentence(sentence) is True
+
+
+def test_structured_markdown_answer_only_flags_uncited_bullet():
+    """分节 + 要点 + 表格的答案：标题/表头不标灰，只有无依据的要点进 uncited。"""
+    answer = (
+        "### 一、经济补助\n"
+        "\n"
+        "- 入伍奖励金为一次性 5000 元[1]。\n"
+        "- 退役后可以随时申请转专业。\n"
+        "\n"
+        "| 项目 | 标准 |\n"
+        "| --- | --- |\n"
+        "| 入伍奖励金 | 5000 元 |\n"
+    )
+    evidence = [_chunk("c1", doc="d1", name="文档一", text="入伍奖励金为一次性 5000 元。")]
+    report = build_verify_report(answer, evidence)
+
+    assert report.total_claims == 2
+    assert report.cited_claims == 1
+    assert [c.sentence for c in report.uncited_claims] == ["- 退役后可以随时申请转专业。"]
+    claim = report.uncited_claims[0]
+    # 偏移必须仍能切出原句（前端校验 A 的判据）
+    assert answer[claim.char_start:claim.char_end] == claim.sentence
+    assert report.invalid_markers == []
+
+
+def test_lead_in_sentence_before_bullets_is_not_flagged():
+    """分节输出：每节「…以下基本条件。」提示句不标灰，下面的要点照常校验。"""
+    answer = (
+        "### 一、申请条件\n"
+        "\n"
+        "申请转专业的学生须先满足以下基本条件。\n"
+        "\n"
+        "- 遵守学校管理制度[1]。\n"
+    )
+    report = build_verify_report(answer, _evidence(1))
+    assert report.uncited_claims == []
+    assert report.total_claims == 1
+    assert report.cited_claims == 1
+
+
+def test_table_rows_without_markers_never_become_uncited_claims():
+    """表格的表头/未挂引用的数据行是版式与列数据，不按结论句标灰（保守）。"""
+    answer = "| 项目 | 标准 |\n| --- | --- |\n| 入伍奖励金 | 5000 元 |"
+    report = build_verify_report(answer, _evidence(1))
+    assert report.uncited_claims == []
+    assert report.total_claims == 0
+
+
+def test_cited_table_row_is_verified_like_a_sentence():
+    answer = "| 项目 | 标准 |\n| --- | --- |\n| 入伍奖励金 | 5000 元 [1] |"
+    evidence = [_chunk("c1", doc="d1", name="文档一", text="入伍奖励金 5000 元。")]
+    report = build_verify_report(answer, evidence)
+    assert report.cited_claims == 1
+    assert report.unsupported_citations == []
+    assert report.unsupported_markers == []
+
+
 # ============================================================
 # 引用条目本身
 # ============================================================

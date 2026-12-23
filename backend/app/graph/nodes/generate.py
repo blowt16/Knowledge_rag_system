@@ -333,6 +333,26 @@ _EVIDENCE_ABSENCE = re.compile(
 )
 _SELF_META = re.compile(r"^我(们)?(已)?(查阅|参考|阅读|检索|浏览|看了|查了)")
 
+# ---- Markdown 结构行（2026-12-23：答案按「分节 / 段落 / 要点」输出后新增）----
+# ⚠️ 校验器按 `[。！？\n]` 逐行切句，Markdown 的标题、表格分隔行、代码围栏
+#    也会被切成「句子」。它们不是结论句 —— 不排除的话，`### 一、申请条件`
+#    会被当成无依据句标灰，`|---|---|` 会被报成「未证实内容」。
+_MD_HEADING = re.compile(r"^#{1,6}\s")
+_MD_FENCE = re.compile(r"^(```|~~~)")
+_MD_HR = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
+_MD_TABLE_SEP = re.compile(r"^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$")
+_MD_LIST_PREFIX = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+_MD_QUOTE_PREFIX = re.compile(r"^>\s*")
+# 整行加粗的小标题（`**1. 下载汉化包**`）：是版式不是断言；
+# 但整句加粗的陈述（以句号/问号/叹号收尾）仍按结论句校验，不放过。
+_MD_WHOLE_BOLD = re.compile(r"^\*\*[^*。！？?!]+\*\*[:：]?$")
+_MD_MARKER_RE = re.compile(r"\[(\d{1,3})\]")
+# 引出下文的提示句（「…须先满足以下基本条件。」）—— 是对下文的概括/提示，
+# 下文要点才是结论句。分节输出后每节开头常有这类概述句（实测 2026-12-23），
+# 不排除就会被标成「未证实内容」。限长 40 字：只放过提示句，不放过带实质内容的长句。
+_LEAD_IN = re.compile(r"(以下|下列|如下|下面)")
+_LEAD_IN_MAX_LEN = 40
+
 
 def is_conclusion_sentence(sentence: str) -> bool:
     """「结论句」定义 —— 生成与校验**共用同一套**。
@@ -349,7 +369,37 @@ def is_conclusion_sentence(sentence: str) -> bool:
     text = (sentence or "").strip()
     if not text:
         return False
+
+    # ---- Markdown 结构行不是结论句（答案分节/要点输出后新增）----
+    if _MD_HEADING.match(text) or _MD_FENCE.match(text) or _MD_HR.match(text):
+        return False
+    if _MD_TABLE_SEP.match(text) or _MD_WHOLE_BOLD.match(text):
+        return False
+    if text.startswith("|"):
+        # 表格行：表头行、未带引用标记的数据行不按结论句校验（保守：宁可漏，不可错）；
+        # 带 [n] 的数据行照常走后面的判定与引用支持度校验。
+        if not _MD_MARKER_RE.search(text):
+            return False
+        text = text.strip("|").strip()
+
+    # 去掉列表 / 引用前缀与行内强调、行内代码标记后再判定 ——
+    # `- **入伍奖励金**：…` 里的结论仍然要校验，不能被前缀放过
+    while True:
+        stripped = _MD_QUOTE_PREFIX.sub("", _MD_LIST_PREFIX.sub("", text)).strip()
+        if stripped == text:
+            break
+        text = stripped
+    text = text.replace("**", "").replace("__", "").replace("`", "").strip()
+    if not text:
+        return False
+
     if text.endswith("？") or text.endswith("?"):
+        return False
+    # 以冒号收尾的是引出下文的提示语（「申请条件如下：」），不是结论句
+    if text.endswith("：") or text.endswith(":"):
+        return False
+    # 「…须先满足以下基本条件。」这类提示句是对下文的概括，不是独立结论
+    if _LEAD_IN.search(text) and len(text) <= _LEAD_IN_MAX_LEN:
         return False
     if text.startswith(("请", "建议", "应当", "需", "可以", "如需")):
         return False
