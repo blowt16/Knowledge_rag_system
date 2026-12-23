@@ -259,7 +259,13 @@ export function ReportDialog({ detail, onClose }: {
                   <td className="min-w-28 max-w-48 py-3 pr-3 pl-3 text-muted-foreground">
                     {row.ground_truth || '—'}
                   </td>
-                  <td className="min-w-64 max-w-md py-3 pr-3 pl-3 whitespace-pre-wrap">{row.answer || '—'}</td>
+                  {/* 「生成的答案」最多显示 6 行、最少撑 3 行，超出 6 行在单元格内滚动。
+                      行高固定 leading-5（20px）：3 行 = 60px，6 行 = 120px。 */}
+                  <td className="min-w-64 max-w-md py-3 pr-3 pl-3 whitespace-pre-wrap">
+                    <div className="min-h-[60px] max-h-[120px] overflow-y-auto leading-5">
+                      {row.answer || '—'}
+                    </div>
+                  </td>
                   <td className="whitespace-nowrap px-5 py-3">{row.turns?.length || '—'}</td>
                   {COLUMNS.map(c => (
                     <td key={String(c.key)} className="whitespace-nowrap px-5 py-3 tabular-nums">
