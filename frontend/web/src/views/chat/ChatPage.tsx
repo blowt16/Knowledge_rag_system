@@ -531,12 +531,12 @@ export default function ChatPage() {
                 {/* 问句：气泡贴右，头像在右 */}
                 <div className="msg user">
                   <div className="bubble user">{turn.question}</div>
-                  <UserAvatar name={user?.username} size={30} />
+                  <UserAvatar name={user?.username} size={38} />
                 </div>
 
                 {/* 答句：正文贴左，头像在左 */}
                 <div className="msg assistant">
-                  <AssistantAvatar size={30} />
+                  <AssistantAvatar size={38} />
                   <div className="bubble assistant">
                     {turn.draft.resolvedQuery
                       && turn.draft.resolvedQuery !== turn.question && (
