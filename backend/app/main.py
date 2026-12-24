@@ -42,20 +42,25 @@ from app.retrieval import reranker
 logger = logging.getLogger(__name__)
 
 
-def _warm_reranker() -> None:
+async def _warm_reranker() -> None:
     """后台预热精排模型（§3.5.3 节点 7）。
 
     ⚠️ 冷启动实测 **23–80 秒**（首次 79.5s / 页缓存热 23s），加载后推理只要 0.4–3s。
        不预热的话第一个知识型提问要等一分多钟 —— M0 结束时最大的体验问题。
 
-    放**后台线程**而不是启动时 await：服务秒起、`/health` 立即可用，
+    放**后台**而不是启动时 await：服务秒起、`/health` 立即可用，
     不必为了一个可选环节把启动堵住一分钟；若第一个提问恰好撞上预热，
     它会在这把锁上等预热加载完（`reranker._load_lock`），不会加载两次。
+
+    ⚠️ 必须经 `reranker.preload_async()` 跑在常驻 daemon 线程上，**不能再用
+       `asyncio.to_thread`**：Windows 上默认线程池里加载过 torch/CUDA 的工作线程
+       在停机回收时会让进程以 `0xC000071C` 崩溃（实测每次 Ctrl+C 必现）。
+       详见 `reranker.py` 的常驻 daemon 线程说明。
 
     失败不让启动失败 —— 精排本来就有降级链，记一行日志即可。
     """
     started = time.perf_counter()
-    ok = reranker.preload()
+    ok = await reranker.preload_async()
     logger.info(
         "精排模型预热%s",
         "完成" if ok else "失败（后续请求走降级链）",
@@ -100,7 +105,7 @@ async def lifespan(_app: FastAPI):
     await db.init_pool()
     await _fail_stale_evals()
     # 握住引用，避免任务被 GC 掉
-    warmup = asyncio.create_task(asyncio.to_thread(_warm_reranker))
+    warmup = asyncio.create_task(_warm_reranker())
     logger.info("服务启动", extra={"event": "app.startup"})
     try:
         yield

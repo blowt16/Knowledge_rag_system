@@ -409,7 +409,8 @@ def _rank_top(final: dict, top_k: int) -> tuple[list[str], bool]:
        只有连接池、或只有 `to_thread(torch)`，两者单独跑都是退出码 0；
        连接池 + torch 在主线程也是 0。评测器天然两者都有，所以踩得到。
 
-       两条路的排序完全相同（`rerank()` 就是 `to_thread(rerank_sync)`），
+       两条路的排序完全相同（服务端 `rerank()` 也跑 `rerank_sync`；2026-12-24 起
+       它改在常驻 daemon 线程里跑，不再经过 `asyncio.to_thread`），
        差别只有「跑在哪个线程」。
     """
     from app.retrieval.reranker import rerank_sync

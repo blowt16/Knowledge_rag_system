@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import queue
 import threading
 from dataclasses import dataclass
 
@@ -34,8 +35,8 @@ logger = logging.getLogger(__name__)
 _model = None
 _load_failed = False
 
-# 加载互斥：预热跑在后台线程，请求路径跑在 to_thread 的工作线程里，
-# 两者会同时想加载模型。不加锁 = 加载两次（该模型实占 2.3–2.5 GB，显存直接翻倍），
+# 加载互斥：预热跑在后台，请求路径也可能同时想加载模型。
+# 不加锁 = 加载两次（该模型实占 2.3–2.5 GB，显存直接翻倍），
 # 且后加载的实例会覆盖先加载的，预热等于白做。
 _load_lock = threading.Lock()
 
@@ -175,13 +176,85 @@ def is_loaded() -> bool:
     return _model is not None
 
 
+# ============================================================
+# 常驻 daemon 线程：服务端所有 torch/CUDA 工作都在这里跑
+# ============================================================
+
+# ⚠️⚠️ **不能用 `asyncio.to_thread`**（2026-12-24 实测）：
+#   进程启动时 `import jwt` 会深层导入 cryptography 的 `_rust.pyd`；此后若让
+#   asyncio 默认线程池的工作线程加载 torch/CUDA 模型，停机时解释器回收该线程
+#   （`loop.shutdown_default_executor()` → `Thread.join()`）会让进程在 ntdll
+#   里以 `0xC000071C` 崩溃 —— 每次 Ctrl+C 必现。
+#   常驻 daemon 线程在进程结束时由系统直接回收、不参与 Python 的线程 join，
+#   所以预热和精排推理都放到它里面；默认线程池里不再有碰过 torch 的线程。
+#   线程数 = `reranker.max_concurrency`，与上层的 GPU 信号量保持一致。
+_worker_queue: queue.Queue = queue.Queue()
+_worker_threads: list[threading.Thread] = []
+_worker_lock = threading.Lock()
+
+
+def _worker_loop() -> None:
+    while True:
+        fn, args, kwargs, finish = _worker_queue.get()
+        try:
+            result = fn(*args, **kwargs)
+        except BaseException as exc:  # noqa: BLE001
+            finish(exc, None)
+        else:
+            finish(None, result)
+
+
+def _ensure_workers() -> None:
+    global _worker_threads
+    if _worker_threads:
+        return
+    with _worker_lock:
+        if _worker_threads:
+            return
+        n = max(1, int(_pcfg("max_concurrency", 2) or 1))
+        for i in range(n):
+            thread = threading.Thread(
+                target=_worker_loop, name=f"reranker-torch-{i}", daemon=True)
+            thread.start()
+            _worker_threads.append(thread)
+
+
+async def _run_in_worker(fn, /, *args, **kwargs):
+    """把 fn 放到常驻 daemon 线程执行，并以可等待对象返回结果。"""
+    loop = asyncio.get_running_loop()
+    waiter: asyncio.Future = loop.create_future()
+
+    def _settle(exc, result) -> None:
+        if waiter.done():
+            return
+        if exc is not None:
+            waiter.set_exception(exc)
+        else:
+            waiter.set_result(result)
+
+    def _finish(exc, result) -> None:
+        try:
+            loop.call_soon_threadsafe(_settle, exc, result)
+        except RuntimeError:  # 事件循环已关闭（例如进程退出中），无人等待
+            pass
+
+    _ensure_workers()
+    _worker_queue.put((fn, args, kwargs, _finish))
+    return await waiter
+
+
 def preload() -> bool:
-    """启动时预热（由 lifespan 在后台线程调用）。
+    """启动时预热（服务端经 `preload_async` 在常驻 daemon 线程里调用）。
 
     加载失败**不影响服务启动** —— 只是该路降级（走降级链）。
     并发安全由 `_load_lock` 保证：预热与请求路径只会加载一次。
     """
     return _load_model() is not None
+
+
+async def preload_async() -> bool:
+    """服务端预热入口：把模型加载放到常驻 daemon 线程（不经 asyncio 默认线程池）。"""
+    return await _run_in_worker(preload)
 
 
 def _predict(query: str, chunks: list[Chunk]) -> list[float]:
@@ -223,7 +296,8 @@ def rerank_sync(query: str, chunks: list[Chunk], *, top_k: int | None = None) ->
     ⚠️ 为什么单独留一个同步入口：Windows 上「`asyncio.run` + `to_thread(torch/CUDA)`」
        在解释器退出时会于 executor shutdown 撞成 `0xC000071C`（实测，退出码 127）。
        命令行批处理（`app.cli eval-retrieval`）不需要并发，在主线程直接跑
-       既避开这个问题，也省掉一层线程开销；服务端仍走下面的异步 `rerank()`。
+       既避开这个问题，也省掉一层线程开销；服务端走下面的异步 `rerank()`
+       （它把推理放到常驻 daemon 线程，同样不经过 `asyncio.to_thread`）。
     """
     top_k = top_k or int(cfg("retrieval.top_k", 5))
     if not chunks:
@@ -272,15 +346,16 @@ def rerank_sync(query: str, chunks: list[Chunk], *, top_k: int | None = None) ->
 
 
 async def rerank(query: str, chunks: list[Chunk], *, top_k: int | None = None) -> RerankResult:
-    """精排的**异步**入口：把同步实现丢到线程里跑，别阻塞事件循环。
+    """精排的**异步**入口：把同步实现丢到常驻 daemon 线程里跑，别阻塞事件循环。
 
+    ⚠️ 不走 `asyncio.to_thread`（原因见上面的常驻 daemon 线程说明）。
     GPU 信号量在这里 —— 它约束的是**跨请求**的并发（§3.2.4），
     单线程的批处理入口不需要它。
     """
     async with _get_semaphore():
         with trace.trace_span("rerank", level=logging.DEBUG,
                               candidates=len(chunks)) as stage:
-            result = await asyncio.to_thread(
+            result = await _run_in_worker(
                 rerank_sync, query, chunks, top_k=top_k)
             stage.set(
                 kept=len(result.chunks),
